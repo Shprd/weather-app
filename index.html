@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Pixel Weather</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-container">
+    <!-- Location Switcher Tabs -->
+    <header class="location-bar">
+      <div id="locationTabs" class="tabs"></div>
+      <button id="openAddModalBtn" class="add-loc-btn" title="Add Location">+ City</button>
+    </header>
+
+    <!-- Current Conditions -->
+    <section class="card current-card">
+      <div class="current-header">
+        <div>
+          <h1 id="cityName">Locating...</h1>
+          <p id="weatherDesc" class="muted">--</p>
+        </div>
+        <div class="temp-block">
+          <span id="currentTemp">--°</span>
+          <span id="feelsLike" class="muted">Feels --°</span>
+        </div>
+      </div>
+      <div class="metrics-row">
+        <div><span class="label">Wind</span><strong id="windSpeed">-- km/h</strong></div>
+        <div><span class="label">Humidity</span><strong id="humidity">--%</strong></div>
+        <div><span class="label">Precip</span><strong id="precipProb">--%</strong></div>
+      </div>
+    </section>
+
+    <!-- Interactive Past + Future Radar -->
+    <section class="card radar-card">
+      <div class="section-header">
+        <h2>Radar (Past & Future)</h2>
+        <span id="radarBadge" class="badge past">PAST</span>
+      </div>
+      <div id="radarMap"></div>
+      <div class="radar-controls">
+        <button id="playPauseBtn" class="control-btn">Pause</button>
+        <input type="range" id="radarSlider" min="0" max="1" value="0" />
+        <span id="radarTime" class="time-label">--:--</span>
+      </div>
+    </section>
+
+    <!-- Hourly Forecast -->
+    <section class="card">
+      <h2>Next 24 Hours</h2>
+      <div id="hourlyList" class="hourly-scroll"></div>
+    </section>
+
+    <!-- 7-Day Forecast -->
+    <section class="card">
+      <h2>7-Day Forecast</h2>
+      <div id="dailyList" class="daily-list"></div>
+    </section>
+  </div>
+
+  <!-- Add Location Modal (Max 3 Fixed Locations) -->
+  <div id="addModal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Add Saved Location (<span id="savedCount">0</span>/3)</h3>
+        <button id="closeModalBtn" class="close-btn">&times;</button>
+      </div>
+      <div class="search-box">
+        <input type="text" id="citySearchInput" placeholder="Search city (e.g., Toronto, London)..." />
+        <button id="searchCityBtn" class="control-btn">Search</button>
+      </div>
+      <ul id="searchResults" class="search-results"></ul>
+    </div>
+  </div>
+
+  <script>
+    const leafletBase = ["https:", "", "unpkg.com", "leaflet@1.9.4", "dist"].join("/");
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = `${leafletBase}/leaflet.css`;
+    document.head.appendChild(css);
+
+    const leafletScript = document.createElement("script");
+    leafletScript.src = `${leafletBase}/leaflet.js`;
+    leafletScript.onload = () => {
+      const appScript = document.createElement("script");
+      appScript.src = "app.js";
+      document.body.appendChild(appScript);
+      if (document.readyState !== "loading") {
+        setTimeout(() => document.dispatchEvent(new Event("DOMContentLoaded")), 50);
+      }
+    };
+    document.body.appendChild(leafletScript);
+  </script>
+</body>
+</html>
+
