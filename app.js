@@ -2,10 +2,12 @@ const MAX_SAVED = 3;
 const FALLBACK_LOC = { id: "gps", name: "My Location (Simcoe)", lat: 42.8334, lon: -80.3000, isGps: true };
 const ECCC_BBOX_DEG = 1.5;
 const ECCC_MAX_STATION_KM = 150;
+const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
 let savedLocations = JSON.parse(localStorage.getItem("savedWeatherLocs")) || [];
 let gpsLocation = { ...FALLBACK_LOC };
 let activeLocation = gpsLocation;
+let lastFetchTime = 0;
 
 let map, radarLayers = [];
 let radarFrames = [];
@@ -36,6 +38,17 @@ document.addEventListener("DOMContentLoaded", () => {
   detectGPS();
 });
 
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !lastFetchTime) return;
+  if (Date.now() - lastFetchTime <= AUTO_REFRESH_MS) return;
+
+  if (activeLocation.id === "gps") {
+    detectGPS({ forceRadar: true });
+  } else {
+    fetchWeather(activeLocation, { forceRadar: true });
+  }
+});
+
 function initMap() {
   map = L.map("radarMap", { zoomControl: false }).setView([activeLocation.lat, activeLocation.lon], 7);
   const osmHost = ["tile", "openstreetmap", "org"].join(".");
@@ -45,9 +58,9 @@ function initMap() {
   }).addTo(map);
 }
 
-function detectGPS() {
+function detectGPS(options = {}) {
   if (!navigator.geolocation) {
-    selectLocation(gpsLocation);
+    selectLocation(gpsLocation, options);
     return;
   }
   navigator.geolocation.getCurrentPosition(
@@ -56,20 +69,20 @@ function detectGPS() {
       gpsLocation.lon = pos.coords.longitude;
       gpsLocation.name = "My Location";
       renderTabs();
-      selectLocation(gpsLocation);
+      selectLocation(gpsLocation, options);
     },
     () => {
-      selectLocation(gpsLocation);
+      selectLocation(gpsLocation, options);
     },
     { timeout: 8000 }
   );
 }
 
-function selectLocation(loc) {
+function selectLocation(loc, options = {}) {
   activeLocation = loc;
   renderTabs();
   map.setView([loc.lat, loc.lon], 7);
-  fetchWeather(loc);
+  fetchWeather(loc, options);
 }
 
 function haversineKm(lat1, lon1, lat2, lon2) {
@@ -211,7 +224,9 @@ function normalizeEcccWeather(feature) {
   const alerts = (Array.isArray(props.warnings) ? props.warnings : []).map((w) => ({
     type: (w.type?.en || "statement").toLowerCase(),
     description: w.description?.en || "Weather Alert",
+    text: readEcccValue(w.text) || readEcccValue(w.summary) || readEcccValue(w.message) || null,
     url: w.url?.en || "https://weather.gc.ca/warnings/index_e.html",
+    eventIssue: w.eventIssue?.en || null,
     expiryTime: w.expiryTime?.en || null
   }));
 
@@ -280,7 +295,7 @@ async function fetchOpenMeteoHumidity(lat, lon) {
   return typeof rh === "number" && Number.isFinite(rh) ? rh : null;
 }
 
-async function fetchWeather(loc) {
+async function fetchWeather(loc, options = {}) {
   document.getElementById("cityName").textContent = loc.name;
 
   try {
@@ -297,7 +312,7 @@ async function fetchWeather(loc) {
           console.warn("Open-Meteo humidity fallback failed", rhErr);
         }
       }
-      renderWeather(weather);
+      renderWeather(weather, options);
       return;
     }
   } catch (err) {
@@ -311,7 +326,7 @@ async function fetchWeather(loc) {
     const res = await fetch(`${base}?${params}`);
     if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
     const data = await res.json();
-    renderWeather(normalizeOpenMeteoWeather(data));
+    renderWeather(normalizeOpenMeteoWeather(data), options);
   } catch (err) {
     renderAlerts([]);
     document.getElementById("weatherDesc").textContent = "Failed to load weather";
@@ -335,21 +350,42 @@ function renderAlerts(alerts) {
       ? `alert-${alert.type}`
       : "alert-statement";
     banner.className = `alert-banner ${typeClass}`;
+    banner.setAttribute("role", "button");
+    banner.setAttribute("tabindex", "0");
+    banner.setAttribute("aria-expanded", "false");
 
-    const content = document.createElement("div");
-    content.className = "alert-content";
+    const header = document.createElement("div");
+    header.className = "alert-header";
 
     const title = document.createElement("span");
     title.className = "alert-title";
     title.textContent = `⚠ ${alert.description}`;
-    content.appendChild(title);
 
+    const chevron = document.createElement("span");
+    chevron.className = "alert-chevron";
+    chevron.textContent = "▾";
+
+    header.append(title, chevron);
+
+    const details = document.createElement("div");
+    details.className = "alert-details hidden";
+
+    const bodyText = document.createElement("p");
+    bodyText.textContent = alert.text || `${alert.description} in effect for this area.`;
+    details.appendChild(bodyText);
+
+    const timeParts = [];
+    if (alert.eventIssue) {
+      timeParts.push(`Issued ${new Date(alert.eventIssue).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+    }
     if (alert.expiryTime) {
+      timeParts.push(`Expires ${new Date(alert.expiryTime).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+    }
+    if (timeParts.length) {
       const meta = document.createElement("span");
       meta.className = "alert-meta";
-      const exp = new Date(alert.expiryTime);
-      meta.textContent = `Expires ${exp.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
-      content.appendChild(meta);
+      meta.textContent = timeParts.join(" • ");
+      details.appendChild(meta);
     }
 
     const link = document.createElement("a");
@@ -357,18 +393,35 @@ function renderAlerts(alerts) {
     link.href = alert.url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = "Details ↗";
+    link.textContent = "Full Environment Canada bulletin ↗";
+    link.onclick = (e) => e.stopPropagation();
+    details.appendChild(link);
 
-    banner.append(content, link);
+    const toggleExpand = () => {
+      const expanded = banner.classList.toggle("expanded");
+      details.classList.toggle("hidden", !expanded);
+      banner.setAttribute("aria-expanded", String(expanded));
+    };
+
+    banner.onclick = toggleExpand;
+    banner.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleExpand();
+      }
+    };
+
+    banner.append(header, details);
     container.appendChild(banner);
   }
 }
 
-function renderWeather(weather) {
+function renderWeather(weather, options = {}) {
+  lastFetchTime = Date.now();
   const cur = weather.current;
   const desiredPastLayer = cur.isSnow ? "RADAR_1KM_RSNO" : "RADAR_1KM_RRAI";
 
-  if (desiredPastLayer !== activePastLayerName) {
+  if (options.forceRadar || desiredPastLayer !== activePastLayerName) {
     activePastLayerName = desiredPastLayer;
     loadRadarTimeline(desiredPastLayer);
   }

@@ -147,15 +147,16 @@ body {
 
 .alert-banner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid rgba(245, 158, 11, 0.45);
   background: rgba(245, 158, 11, 0.14);
   color: #fde68a;
   font-size: 0.85rem;
+  cursor: pointer;
+  user-select: none;
 }
 
 .alert-banner.alert-warning {
@@ -177,15 +178,37 @@ body {
   color: #fde68a;
 }
 
-.alert-content {
+.alert-header {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .alert-title {
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+.alert-chevron {
+  font-size: 0.85rem;
+  transition: transform 0.2s ease;
+}
+
+.alert-banner.expanded .alert-chevron {
+  transform: rotate(180deg);
+}
+
+.alert-details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  user-select: text;
 }
 
 .alert-meta {
@@ -198,7 +221,7 @@ body {
   font-weight: 600;
   font-size: 0.8rem;
   text-decoration: underline;
-  white-space: nowrap;
+  align-self: flex-start;
 }
 
 .temp-block {
