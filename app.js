@@ -1,5 +1,7 @@
 const MAX_SAVED = 3;
 const FALLBACK_LOC = { id: "gps", name: "My Location (Simcoe)", lat: 42.8334, lon: -80.3000, isGps: true };
+const ECCC_BBOX_DEG = 1.5;
+const ECCC_MAX_STATION_KM = 150;
 
 let savedLocations = JSON.parse(localStorage.getItem("savedWeatherLocs")) || [];
 let gpsLocation = { ...FALLBACK_LOC };
@@ -70,92 +72,378 @@ function selectLocation(loc) {
   fetchWeather(loc);
 }
 
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+async function fetchNearestEcccStation(lat, lon) {
+  const base = makeUrl(["api", "weather", "gc", "ca"], "collections/citypageweather-realtime/items");
+  const bbox = `${lon - ECCC_BBOX_DEG},${lat - ECCC_BBOX_DEG},${lon + ECCC_BBOX_DEG},${lat + ECCC_BBOX_DEG}`;
+  const url = `${base}?f=json&bbox=${bbox}&limit=100`;
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`ECCC HTTP ${res.status}`);
+  const data = await res.json();
+  const features = Array.isArray(data.features) ? data.features : [];
+
+  let nearest = null;
+  let minDist = Infinity;
+
+  for (const feature of features) {
+    const coords = feature.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2 || !feature.properties?.currentConditions) continue;
+    const [fLon, fLat] = coords;
+    const dist = haversineKm(lat, lon, fLat, fLon);
+    if (dist <= ECCC_MAX_STATION_KM && dist < minDist) {
+      minDist = dist;
+      nearest = feature;
+    }
+  }
+
+  return nearest ? { feature: nearest, distanceKm: minDist } : null;
+}
+
+function extractEcccPop(forecast) {
+  const explicitPop = forecast.abbreviatedForecast?.pop?.value?.en;
+  if (explicitPop !== undefined && explicitPop !== null) return Number(explicitPop);
+
+  const text = forecast.cloudPrecip?.en || forecast.textSummary?.en || "";
+  const match = text.match(/(\d+)\s*percent/i);
+  return match ? parseInt(match[1], 10) : null;
+}
+
+function abbreviateDayLabel(name) {
+  if (!name) return "";
+  if (/^(today|tonight)$/i.test(name)) return name;
+  return name.slice(0, 3);
+}
+
+function readEcccValue(node) {
+  if (node === null || node === undefined) return null;
+  const val = node.value !== undefined ? node.value : node;
+  if (val !== null && typeof val === "object" && "en" in val) {
+    return val.en ?? null;
+  }
+  return val ?? null;
+}
+
+function readEcccNumber(node) {
+  const raw = readEcccValue(node);
+  if (raw === null || raw === undefined || raw === "") return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function normalizeEcccWeather(feature) {
+  const props = feature.properties || {};
+  const cur = props.currentConditions || {};
+  const hourlyRaw = props.hourlyForecastGroup?.hourlyForecasts || props.hourlyForecastGroup?.hourlyForecast || [];
+  const forecastsRaw = props.forecastGroup?.forecasts || [];
+
+  const temp = readEcccValue(cur.temperature) ?? readEcccValue(hourlyRaw[0]?.temperature);
+  const feelsLike = readEcccValue(cur.windChill) ?? readEcccValue(cur.humidex) ?? temp;
+  const description =
+    readEcccValue(cur.condition) ||
+    readEcccValue(hourlyRaw[0]?.condition) ||
+    forecastsRaw[0]?.abbreviatedForecast?.textSummary?.en ||
+    "Conditions";
+  const windSpeed = readEcccNumber(cur.wind?.speed) ?? readEcccNumber(hourlyRaw[0]?.wind?.speed);
+  const windDirection = readEcccValue(cur.wind?.direction) ?? readEcccValue(hourlyRaw[0]?.wind?.direction);
+  const humidity = readEcccNumber(cur.relativeHumidity);
+  const precipProb = readEcccValue(hourlyRaw[0]?.lop) ?? 0;
+  const isSnow =
+    (temp !== null && temp <= 0) ||
+    /snow|flurries|blizzard|ice|freezing|pellets/i.test(description);
+
+  const hourly = hourlyRaw.slice(0, 24).map((h) => ({
+    time: h.timestamp,
+    temp: h.temperature?.value?.en ?? null,
+    precipProb: h.lop?.value?.en ?? 0
+  }));
+
+  const daily = [];
+  for (const f of forecastsRaw) {
+    const periodName = f.period?.textForecastName?.en || "";
+    const tempObj = Array.isArray(f.temperatures?.temperature)
+      ? f.temperatures.temperature[0]
+      : f.temperatures?.temperature;
+    const tempClass = tempObj?.class?.en;
+    const tempVal = tempObj?.value?.en ?? null;
+    const desc = f.abbreviatedForecast?.textSummary?.en || "";
+    const pop = extractEcccPop(f);
+    const isNight = tempClass === "low" || /night|tonight/i.test(periodName);
+
+    if (isNight) {
+      if (daily.length === 0) {
+        daily.push({
+          label: periodName || "Tonight",
+          description: desc,
+          precipProb: pop,
+          tempMax: null,
+          tempMin: tempVal
+        });
+      } else {
+        const prev = daily[daily.length - 1];
+        if (prev.tempMin === null) {
+          prev.tempMin = tempVal;
+          if (pop !== null) {
+            prev.precipProb = prev.precipProb !== null ? Math.max(prev.precipProb, pop) : pop;
+          }
+        }
+      }
+    } else if (daily.length < 7) {
+      daily.push({
+        label: abbreviateDayLabel(periodName),
+        description: desc,
+        precipProb: pop,
+        tempMax: tempVal,
+        tempMin: null
+      });
+    }
+  }
+
+  const alerts = (Array.isArray(props.warnings) ? props.warnings : []).map((w) => ({
+    type: (w.type?.en || "statement").toLowerCase(),
+    description: w.description?.en || "Weather Alert",
+    url: w.url?.en || "https://weather.gc.ca/warnings/index_e.html",
+    expiryTime: w.expiryTime?.en || null
+  }));
+
+  return {
+    source: "eccc",
+    stationName: props.name?.en || "Environment Canada",
+    current: { temp, feelsLike, description, windSpeed, windDirection, humidity, precipProb, isSnow },
+    hourly,
+    daily: daily.slice(0, 7),
+    alerts
+  };
+}
+
+function normalizeOpenMeteoWeather(data) {
+  const cur = data.current || {};
+  const isSnow = cur.temperature_2m <= 0 || [71, 73, 75, 77, 85, 86].includes(cur.weather_code);
+
+  const nowIdx = data.hourly.time.findIndex((t) => new Date(t) >= new Date());
+  const start = nowIdx >= 0 ? nowIdx : 0;
+  const hourly = [];
+  for (let i = start; i < Math.min(start + 24, data.hourly.time.length); i++) {
+    hourly.push({
+      time: data.hourly.time[i],
+      temp: data.hourly.temperature_2m[i],
+      precipProb: data.hourly.precipitation_probability[i] ?? 0
+    });
+  }
+
+  const daily = data.daily.time.map((dateStr, i) => {
+    const date = new Date(dateStr + "T12:00:00");
+    return {
+      label: i === 0 ? "Today" : date.toLocaleDateString([], { weekday: "short" }),
+      description: WMO_CODES[data.daily.weather_code[i]] || "",
+      precipProb: data.daily.precipitation_probability_max[i] ?? 0,
+      tempMax: data.daily.temperature_2m_max[i],
+      tempMin: data.daily.temperature_2m_min[i]
+    };
+  });
+
+  return {
+    source: "open-meteo",
+    stationName: null,
+    current: {
+      temp: cur.temperature_2m,
+      feelsLike: cur.apparent_temperature,
+      description: WMO_CODES[cur.weather_code] || "Conditions",
+      windSpeed: cur.wind_speed_10m,
+      windDirection: null,
+      humidity: cur.relative_humidity_2m,
+      precipProb: cur.precipitation_probability ?? 0,
+      isSnow
+    },
+    hourly,
+    daily,
+    alerts: []
+  };
+}
+
+async function fetchOpenMeteoHumidity(lat, lon) {
+  const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
+  const url = `${base}?latitude=${lat}&longitude=${lon}&current=relative_humidity_2m`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = await res.json();
+  const rh = data?.current?.relative_humidity_2m;
+  return typeof rh === "number" && Number.isFinite(rh) ? rh : null;
+}
+
 async function fetchWeather(loc) {
   document.getElementById("cityName").textContent = loc.name;
+
+  try {
+    const eccc = await fetchNearestEcccStation(loc.lat, loc.lon);
+    if (eccc) {
+      const weather = normalizeEcccWeather(eccc.feature);
+      if (weather.current.humidity === null || weather.current.humidity === undefined) {
+        try {
+          const fallbackRh = await fetchOpenMeteoHumidity(loc.lat, loc.lon);
+          if (fallbackRh !== null) {
+            weather.current.humidity = fallbackRh;
+          }
+        } catch (rhErr) {
+          console.warn("Open-Meteo humidity fallback failed", rhErr);
+        }
+      }
+      renderWeather(weather);
+      return;
+    }
+  } catch (err) {
+    console.warn("Environment Canada GeoMet unavailable, falling back to Open-Meteo", err);
+  }
+
   const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
   const params = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`;
 
   try {
     const res = await fetch(`${base}?${params}`);
+    if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
     const data = await res.json();
-    renderWeather(data);
+    renderWeather(normalizeOpenMeteoWeather(data));
   } catch (err) {
+    renderAlerts([]);
     document.getElementById("weatherDesc").textContent = "Failed to load weather";
+    document.getElementById("dataSource").classList.add("hidden");
   }
 }
 
-function renderWeather(data) {
-  const cur = data.current;
-  const isSnow = cur.temperature_2m <= 0 || [71, 73, 75, 77, 85, 86].includes(cur.weather_code);
-  const desiredPastLayer = isSnow ? "RADAR_1KM_RSNO" : "RADAR_1KM_RRAI";
+function renderAlerts(alerts) {
+  const container = document.getElementById("alertsContainer");
+  container.replaceChildren();
+
+  if (!alerts || !alerts.length) {
+    container.classList.add("hidden");
+    return;
+  }
+
+  container.classList.remove("hidden");
+  for (const alert of alerts) {
+    const banner = document.createElement("div");
+    const typeClass = ["warning", "watch", "statement", "advisory"].includes(alert.type)
+      ? `alert-${alert.type}`
+      : "alert-statement";
+    banner.className = `alert-banner ${typeClass}`;
+
+    const content = document.createElement("div");
+    content.className = "alert-content";
+
+    const title = document.createElement("span");
+    title.className = "alert-title";
+    title.textContent = `⚠ ${alert.description}`;
+    content.appendChild(title);
+
+    if (alert.expiryTime) {
+      const meta = document.createElement("span");
+      meta.className = "alert-meta";
+      const exp = new Date(alert.expiryTime);
+      meta.textContent = `Expires ${exp.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+      content.appendChild(meta);
+    }
+
+    const link = document.createElement("a");
+    link.className = "alert-link";
+    link.href = alert.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Details ↗";
+
+    banner.append(content, link);
+    container.appendChild(banner);
+  }
+}
+
+function renderWeather(weather) {
+  const cur = weather.current;
+  const desiredPastLayer = cur.isSnow ? "RADAR_1KM_RSNO" : "RADAR_1KM_RRAI";
 
   if (desiredPastLayer !== activePastLayerName) {
     activePastLayerName = desiredPastLayer;
     loadRadarTimeline(desiredPastLayer);
   }
-  document.getElementById("currentTemp").textContent = `${Math.round(cur.temperature_2m)}°`;
-  document.getElementById("feelsLike").textContent = `Feels ${Math.round(cur.apparent_temperature)}°`;
-  document.getElementById("weatherDesc").textContent = WMO_CODES[cur.weather_code] || "Conditions";
-  document.getElementById("windSpeed").textContent = `${Math.round(cur.wind_speed_10m)} km/h`;
-  document.getElementById("humidity").textContent = `${cur.relative_humidity_2m}%`;
-  document.getElementById("precipProb").textContent = `${cur.precipitation_probability ?? 0}%`;
+
+  const fmtTemp = (v) => (v !== null && v !== undefined ? `${Math.round(v)}°` : "--°");
+
+  document.getElementById("currentTemp").textContent = fmtTemp(cur.temp);
+  document.getElementById("feelsLike").textContent = `Feels ${fmtTemp(cur.feelsLike)}`;
+  document.getElementById("weatherDesc").textContent = cur.description;
+  document.getElementById("windSpeed").textContent =
+    cur.windSpeed !== null && cur.windSpeed !== undefined
+      ? `${Math.round(cur.windSpeed)} km/h${cur.windDirection ? ` ${cur.windDirection}` : ""}`
+      : "-- km/h";
+  document.getElementById("humidity").textContent = cur.humidity !== null && cur.humidity !== undefined ? `${Math.round(Number(cur.humidity))}%` : "--%";
+  document.getElementById("precipProb").textContent = `${cur.precipProb ?? 0}%`;
+
+  const sourceEl = document.getElementById("dataSource");
+  sourceEl.textContent = weather.source === "eccc" ? `ECCC • ${weather.stationName}` : "Open-Meteo";
+  sourceEl.classList.remove("hidden");
+
+  renderAlerts(weather.alerts);
 
   const hourlyEl = document.getElementById("hourlyList");
   hourlyEl.replaceChildren();
-  const nowIdx = data.hourly.time.findIndex(t => new Date(t) >= new Date());
-  const start = nowIdx >= 0 ? nowIdx : 0;
-
-  for (let i = start; i < Math.min(start + 24, data.hourly.time.length); i++) {
+  for (const h of weather.hourly) {
     const item = document.createElement("div");
     item.className = "hour-item";
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted";
-    timeSpan.textContent = new Date(data.hourly.time[i]).toLocaleTimeString([], { hour: "numeric" });
+    timeSpan.textContent = new Date(h.time).toLocaleTimeString([], { hour: "numeric" });
 
     const tempStrong = document.createElement("strong");
-    tempStrong.textContent = `${Math.round(data.hourly.temperature_2m[i])}°`;
+    tempStrong.textContent = fmtTemp(h.temp);
 
     const popSpan = document.createElement("span");
     popSpan.style.color = "var(--accent)";
     popSpan.style.fontSize = "0.75rem";
-    popSpan.textContent = `💧${data.hourly.precipitation_probability[i]}%`;
+    popSpan.textContent = `💧${h.precipProb ?? 0}%`;
 
     item.append(timeSpan, tempStrong, popSpan);
     hourlyEl.appendChild(item);
   }
+
   const dailyEl = document.getElementById("dailyList");
   dailyEl.replaceChildren();
-  for (let i = 0; i < data.daily.time.length; i++) {
-    const date = new Date(data.daily.time[i] + "T12:00:00");
+  for (const d of weather.daily) {
     const row = document.createElement("div");
     row.className = "day-row";
 
     const daySpan = document.createElement("span");
-    daySpan.style.width = "55px";
+    daySpan.style.width = "60px";
     daySpan.style.fontWeight = "600";
-    daySpan.textContent = i === 0 ? "Today" : date.toLocaleDateString([], { weekday: "short" });
+    daySpan.textContent = d.label;
 
     const descSpan = document.createElement("span");
     descSpan.className = "muted";
     descSpan.style.flex = "1";
-    descSpan.textContent = WMO_CODES[data.daily.weather_code[i]] || "";
+    descSpan.textContent = d.description;
 
     const popSpan = document.createElement("span");
     popSpan.style.color = "var(--accent)";
     popSpan.style.width = "48px";
     popSpan.style.textAlign = "right";
     popSpan.style.fontSize = "0.85rem";
-    popSpan.textContent = `💧${data.daily.precipitation_probability_max[i]}%`;
+    popSpan.textContent = d.precipProb !== null && d.precipProb !== undefined ? `💧${d.precipProb}%` : "💧--%";
 
     const tempSpan = document.createElement("span");
-    tempSpan.style.width = "70px";
+    tempSpan.style.width = "76px";
     tempSpan.style.textAlign = "right";
     const maxStrong = document.createElement("strong");
-    maxStrong.textContent = `${Math.round(data.daily.temperature_2m_max[i])}°`;
+    maxStrong.textContent = fmtTemp(d.tempMax);
     const minMuted = document.createElement("span");
     minMuted.className = "muted";
-    minMuted.textContent = `${Math.round(data.daily.temperature_2m_min[i])}°`;
+    minMuted.textContent = fmtTemp(d.tempMin);
     tempSpan.append(maxStrong, " / ", minMuted);
 
     row.append(daySpan, descSpan, popSpan, tempSpan);

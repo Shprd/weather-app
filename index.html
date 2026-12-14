@@ -16,12 +16,16 @@
       <button id="openAddModalBtn" class="add-loc-btn" title="Add Location">+ City</button>
     </header>
 
+    <!-- Active Weather Alerts -->
+    <section id="alertsContainer" class="alerts-container hidden" aria-live="polite"></section>
+
     <!-- Current Conditions -->
     <section class="card current-card">
       <div class="current-header">
         <div>
           <h1 id="cityName">Locating...</h1>
           <p id="weatherDesc" class="muted">--</p>
+          <span id="dataSource" class="source-badge hidden"></span>
         </div>
         <div class="temp-block">
           <span id="currentTemp">--°</span>
