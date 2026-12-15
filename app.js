@@ -1,11 +1,12 @@
 const MAX_SAVED = 3;
 const FALLBACK_LOC = { id: "gps", name: "My Location (Simcoe)", lat: 42.8334, lon: -80.3000, isGps: true };
+const cachedGps = JSON.parse(localStorage.getItem("lastKnownGps"));
 const ECCC_BBOX_DEG = 1.5;
 const ECCC_MAX_STATION_KM = 150;
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
 let savedLocations = JSON.parse(localStorage.getItem("savedWeatherLocs")) || [];
-let gpsLocation = { ...FALLBACK_LOC };
+let gpsLocation = cachedGps || { ...FALLBACK_LOC };
 let activeLocation = gpsLocation;
 let activeView = "forecast";
 let lastFetchTime = 0;
@@ -64,23 +65,31 @@ function initMap() {
   }).addTo(map);
 }
 
-function detectGPS(options = {}) {
-  if (!navigator.geolocation) {
-    selectLocation(gpsLocation, options);
-    return;
-  }
+function detectGPS() {
+  // Show cached GPS (or fallback) immediately so the screen isn't blank while GPS locks
+  selectLocation(gpsLocation);
+
+  if (!navigator.geolocation) return;
+
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      gpsLocation.lat = pos.coords.latitude;
-      gpsLocation.lon = pos.coords.longitude;
-      gpsLocation.name = "My Location";
+      gpsLocation = {
+        id: "gps",
+        name: "My Location",
+        lat: pos.coords.latitude,
+        lon: pos.coords.longitude,
+        isGps: true
+      };
+      localStorage.setItem("lastKnownGps", JSON.stringify(gpsLocation));
       renderTabs();
-      selectLocation(gpsLocation, options);
+      if (activeLocation.id === "gps") {
+        selectLocation(gpsLocation);
+      }
     },
     () => {
-      selectLocation(gpsLocation, options);
+      // Keep cached GPS or fallback silently if GPS times out
     },
-    { timeout: 8000 }
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
   );
 }
 
