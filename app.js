@@ -16,6 +16,9 @@ let currentFrameIdx = 0;
 let isPlaying = false;
 let radarTimer = null;
 let activePastLayerName = null;
+let radarMode = "intensity";
+let currentIsSnow = false;
+let radarLoadToken = 0;
 
 const WMO_CODES = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
@@ -725,11 +728,11 @@ function renderObservations(obs) {
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
   const cur = weather.current;
-  const desiredPastLayer = cur.isSnow ? "RADAR_1KM_RSNO" : "RADAR_1KM_RRAI";
+  currentIsSnow = Boolean(cur.isSnow);
+  const desiredPastLayer = getRadarLayerConfig(radarMode, currentIsSnow).past;
 
   if (options.forceRadar || desiredPastLayer !== activePastLayerName) {
-    activePastLayerName = desiredPastLayer;
-    loadRadarTimeline(desiredPastLayer);
+    loadRadarTimeline();
   }
 
   const fmtTemp = (v) => (v !== null && v !== undefined ? `${Math.round(v)}°` : "--°");
@@ -836,16 +839,20 @@ function renderWeather(weather, options = {}) {
 }
 
 async function parseGeoMetTimes(wmsUrl, layerName) {
-  const capUrl = `${wmsUrl}?service=WMS&version=1.3.0&request=GetCapabilities&layers=${layerName}`;
+  const capUrl = `${wmsUrl}?service=WMS&version=1.3.0&request=GetCapabilities&layers=${encodeURIComponent(layerName)}`;
   const res = await fetch(capUrl);
+  if (!res.ok) return [];
   const text = await res.text();
   const xml = new DOMParser().parseFromString(text, "text/xml");
+  if (xml.querySelector("ServiceException")) return [];
+
   const dimEl = xml.querySelector("Dimension[name='time']");
   if (!dimEl || !dimEl.textContent) return [];
 
-  const [startStr, endStr, stepStr] = dimEl.textContent.trim().split("/");
+  const [startStr, endStr, stepStr = ""] = dimEl.textContent.trim().split("/");
   const startMs = Date.parse(startStr);
   const endMs = Date.parse(endStr);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return [];
   const stepMins = parseInt(stepStr.replace(/\D/g, ""), 10) || 6;
 
   const times = [];
@@ -855,67 +862,154 @@ async function parseGeoMetTimes(wmsUrl, layerName) {
   return times;
 }
 
-async function loadRadarTimeline(pastLayerName = "RADAR_1KM_RRAI") {
+function getRadarLayerConfig(mode, isSnow) {
+  if (mode === "type") {
+    return {
+      past: "Radar_1km_SfcPrecipType",
+      futureCandidates: ["Radar_1km_SfcPrecipType-Extrapolation", "Radar_1km_dBZ-Extrapolation"]
+    };
+  }
+  return {
+    past: isSnow ? "RADAR_1KM_RSNO" : "RADAR_1KM_RRAI",
+    futureCandidates: [
+      isSnow ? "Radar_1km_SnowPrecipRate-Extrapolation" : "Radar_1km_RainPrecipRate-Extrapolation",
+      "Radar_1km_dBZ-Extrapolation"
+    ]
+  };
+}
+
+async function resolveFutureLayerTimes(wmsUrl, candidates) {
+  for (const layerName of candidates) {
+    try {
+      const times = await parseGeoMetTimes(wmsUrl, layerName);
+      if (times.length) return { layerName, times };
+    } catch (e) {
+      console.warn(`GeoMet GetCapabilities failed for ${layerName}`, e);
+    }
+  }
+  return null;
+}
+
+function addRadarWmsFrame(wmsUrl, layerName, type, timestampMs) {
+  const isoTime = new Date(timestampMs).toISOString().split(".")[0] + "Z";
+  const layer = L.tileLayer.wms(wmsUrl, {
+    layers: layerName,
+    format: "image/png",
+    transparent: true,
+    version: "1.3.0",
+    crs: L.CRS.EPSG3857,
+    opacity: 0,
+    zIndex: 10,
+    time: isoTime
+  }).addTo(map);
+
+  radarFrames.push({ type, time: new Date(timestampMs), layer });
+}
+
+async function loadRadarTimeline() {
+  const token = ++radarLoadToken;
   radarFrames.forEach(f => map.removeLayer(f.layer));
   radarFrames = [];
 
   const ecccHost = ["geo", "weather", "gc", "ca"].join(".");
   const wmsUrl = `https://${ecccHost}/geomet`;
+  const { past: pastLayerName, futureCandidates } = getRadarLayerConfig(radarMode, currentIsSnow);
+  activePastLayerName = pastLayerName;
 
-  // 1. Past ~2 Hours from Environment Canada (Auto-switched Rain or Snow intensity)
+  // 1. Past ~2 Hours from Environment Canada
   try {
     const pastTimes = await parseGeoMetTimes(wmsUrl, pastLayerName);
+    if (token !== radarLoadToken) return;
     const recentPast = pastTimes.slice(-20).filter((_, idx) => idx % 2 === 1);
-
-    recentPast.forEach(t => {
-      const isoTime = new Date(t).toISOString().split(".")[0] + "Z";
-      const layer = L.tileLayer.wms(wmsUrl, {
-        layers: pastLayerName,
-        format: "image/png",
-        transparent: true,
-        version: "1.3.0",
-        crs: L.CRS.EPSG3857,
-        opacity: 0,
-        zIndex: 10,
-        time: isoTime
-      }).addTo(map);
-
-      radarFrames.push({ type: "past", time: new Date(t), layer });
-    });
+    recentPast.forEach(t => addRadarWmsFrame(wmsUrl, pastLayerName, "past", t));
   } catch (e) {
     console.warn("GeoMet past radar unavailable", e);
   }
 
-  // 2. Future ~90 Min Extrapolation (Radar_1km_dBZ-Extrapolation)
-  try {
-    const futureTimes = await parseGeoMetTimes(wmsUrl, "Radar_1km_dBZ-Extrapolation");
-    futureTimes.forEach(t => {
-      const isoTime = new Date(t).toISOString().split(".")[0] + "Z";
-      const layer = L.tileLayer.wms(wmsUrl, {
-        layers: "Radar_1km_dBZ-Extrapolation",
-        format: "image/png",
-        transparent: true,
-        version: "1.3.0",
-        crs: L.CRS.EPSG3857,
-        opacity: 0,
-        zIndex: 10,
-        time: isoTime
-      }).addTo(map);
-
-      radarFrames.push({ type: "future", time: new Date(t), layer });
-    });
-  } catch (e) {
-    console.warn("GeoMet future radar unavailable", e);
+  // 2. Future ~90 Min Extrapolation (matching layer with dBZ fallback)
+  const futureMatch = await resolveFutureLayerTimes(wmsUrl, futureCandidates);
+  if (token !== radarLoadToken) {
+    radarFrames.forEach(f => map.removeLayer(f.layer));
+    radarFrames = [];
+    return;
+  }
+  if (futureMatch) {
+    futureMatch.times.forEach(t => addRadarWmsFrame(wmsUrl, futureMatch.layerName, "future", t));
   }
 
   const slider = document.getElementById("radarSlider");
   slider.max = Math.max(0, radarFrames.length - 1);
+
+  if (!radarFrames.length) {
+    slider.value = 0;
+    document.getElementById("radarTime").textContent = "--:--";
+    return;
+  }
 
   // Start paused on the most recent "now" radar frame instead of 2 hours ago
   const lastPastIdx = radarFrames.findLastIndex(f => f.type === "past");
   currentFrameIdx = lastPastIdx >= 0 ? lastPastIdx : 0;
   showRadarFrame(currentFrameIdx);
   startRadarLoop();
+}
+
+function renderRadarLegend(mode) {
+  const legendEl = document.getElementById("radarLegend");
+  if (!legendEl) return;
+  legendEl.replaceChildren();
+
+  if (mode === "type") {
+    const row = document.createElement("div");
+    row.className = "radar-legend-types";
+    const items = [
+      { label: "Rain", color: "#22c55e" },
+      { label: "Snow", color: "#38bdf8" },
+      { label: "Freezing Rain", color: "#f472b6" },
+      { label: "Ice Pellets", color: "#a855f7" }
+    ];
+    items.forEach(({ label, color }) => {
+      const item = document.createElement("span");
+      item.className = "radar-legend-item";
+      const dot = document.createElement("span");
+      dot.className = "legend-dot";
+      dot.style.backgroundColor = color;
+      item.append(dot, document.createTextNode(label));
+      row.appendChild(item);
+    });
+    legendEl.appendChild(row);
+    return;
+  }
+
+  const scale = document.createElement("div");
+  scale.className = "radar-legend-scale";
+  const lightLabel = document.createElement("span");
+  lightLabel.className = "radar-legend-label";
+  lightLabel.textContent = "Light";
+  const bar = document.createElement("div");
+  bar.className = "radar-legend-bar";
+  bar.setAttribute("aria-label", "Precipitation intensity from light blue/green to heavy red");
+  const heavyLabel = document.createElement("span");
+  heavyLabel.className = "radar-legend-label";
+  heavyLabel.textContent = "Heavy";
+  scale.append(lightLabel, bar, heavyLabel);
+  legendEl.appendChild(scale);
+}
+
+function setRadarMode(mode) {
+  const nextMode = mode === "type" ? "type" : "intensity";
+  if (nextMode === radarMode) return;
+  radarMode = nextMode;
+
+  const intensityBtn = document.getElementById("radarModeIntensity");
+  const typeBtn = document.getElementById("radarModeType");
+  const isIntensity = radarMode === "intensity";
+  intensityBtn.classList.toggle("active", isIntensity);
+  intensityBtn.setAttribute("aria-pressed", String(isIntensity));
+  typeBtn.classList.toggle("active", !isIntensity);
+  typeBtn.setAttribute("aria-pressed", String(!isIntensity));
+
+  renderRadarLegend(radarMode);
+  loadRadarTimeline();
 }
 
 function showRadarFrame(idx) {
@@ -1014,6 +1108,10 @@ function switchView(viewName) {
 function setupUIEvents() {
   document.getElementById("navForecastBtn").onclick = () => switchView("forecast");
   document.getElementById("navRadarBtn").onclick = () => switchView("radar");
+
+  document.getElementById("radarModeIntensity").onclick = () => setRadarMode("intensity");
+  document.getElementById("radarModeType").onclick = () => setRadarMode("type");
+  renderRadarLegend(radarMode);
 
   document.getElementById("playPauseBtn").onclick = () => {
     isPlaying = !isPlaying;

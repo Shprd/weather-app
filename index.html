@@ -103,9 +103,16 @@
     <section id="radarView" class="card radar-card hidden">
       <div class="section-header">
         <h2>Radar (Past & Future)</h2>
-        <span id="radarBadge" class="badge past">PAST</span>
+        <div class="radar-header-right">
+          <div class="radar-mode-toggle" role="group" aria-label="Radar layer mode">
+            <button id="radarModeIntensity" class="radar-mode-btn active" type="button" data-mode="intensity" aria-pressed="true">Intensity</button>
+            <button id="radarModeType" class="radar-mode-btn" type="button" data-mode="type" aria-pressed="false">Precip Type</button>
+          </div>
+          <span id="radarBadge" class="badge past">PAST</span>
+        </div>
       </div>
       <div id="radarMap"></div>
+      <div id="radarLegend" class="radar-legend" aria-live="polite"></div>
       <div class="radar-controls">
         <button id="playPauseBtn" class="control-btn">Play</button>
         <input type="range" id="radarSlider" min="0" max="1" value="0" />
