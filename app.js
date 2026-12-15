@@ -13,7 +13,7 @@ let lastFetchTime = 0;
 let map, radarLayers = [];
 let radarFrames = [];
 let currentFrameIdx = 0;
-let isPlaying = true;
+let isPlaying = false;
 let radarTimer = null;
 let activePastLayerName = null;
 
@@ -910,8 +910,11 @@ async function loadRadarTimeline(pastLayerName = "RADAR_1KM_RRAI") {
 
   const slider = document.getElementById("radarSlider");
   slider.max = Math.max(0, radarFrames.length - 1);
-  currentFrameIdx = 0;
-  showRadarFrame(0);
+
+  // Start paused on the most recent "now" radar frame instead of 2 hours ago
+  const lastPastIdx = radarFrames.findLastIndex(f => f.type === "past");
+  currentFrameIdx = lastPastIdx >= 0 ? lastPastIdx : 0;
+  showRadarFrame(currentFrameIdx);
   startRadarLoop();
 }
 
