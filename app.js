@@ -674,7 +674,11 @@ function renderObservations(obs) {
   const sunsetDate = obs?.sunset ? new Date(obs.sunset) : null;
   const fmtSunTime = (d) =>
     d && !Number.isNaN(d.getTime())
-      ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      ? d.toLocaleTimeString("en-CA", {
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: true
+        })
       : "--:--";
 
   sunriseEl.textContent = fmtSunTime(sunriseDate);
@@ -772,7 +776,10 @@ function renderWeather(weather, options = {}) {
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted hour-time";
-    timeSpan.textContent = new Date(h.time).toLocaleTimeString([], { hour: "numeric" });
+    timeSpan.textContent = new Date(h.time).toLocaleTimeString("en-US", {
+      hour: "numeric",
+      hour12: true
+   });
 
     const iconSpan = document.createElement("span");
     iconSpan.className = "hour-icon";
@@ -1031,7 +1038,11 @@ function showRadarFrame(idx) {
 
   const frame = radarFrames[idx];
   document.getElementById("radarSlider").value = idx;
-  document.getElementById("radarTime").textContent = frame.time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  document.getElementById("radarTime").textContent = frame.time.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true
+  });
 
   const badge = document.getElementById("radarBadge");
   if (frame.type === "past") {
