@@ -31,7 +31,10 @@
           <span id="dataSource" class="source-badge hidden"></span>
         </div>
         <div class="temp-block">
-          <span id="currentTemp">--°</span>
+          <div class="temp-row">
+            <span id="currentIcon" class="weather-icon" aria-hidden="true"></span>
+            <span id="currentTemp">--°</span>
+          </div>
           <span id="feelsLike" class="muted">Feels --°</span>
         </div>
       </div>
@@ -39,6 +42,46 @@
         <div><span class="label">Wind</span><strong id="windSpeed">-- km/h</strong></div>
         <div><span class="label">Humidity</span><strong id="humidity">--%</strong></div>
         <div><span class="label">Precip</span><strong id="precipProb">--%</strong></div>
+      </div>
+    </section>
+
+    <!-- Today's Observations -->
+    <section class="card observations-card">
+      <h2>Today's Observations</h2>
+      <div class="observations-grid">
+        <div class="obs-tile obs-sun">
+          <div class="sun-arc-wrap">
+            <svg class="sun-arc" viewBox="0 0 160 70" aria-hidden="true">
+              <line x1="16" y1="62" x2="144" y2="62" class="sun-horizon" />
+              <path d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-track" />
+              <path id="sunArcProgress" d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-progress" />
+              <circle id="sunDot" cx="24" cy="62" r="5" class="sun-dot hidden" />
+            </svg>
+          </div>
+          <div class="sun-times">
+            <div><span class="label">Sunrise</span><strong id="sunriseTime">--:--</strong></div>
+            <div style="text-align: right;"><span class="label">Sunset</span><strong id="sunsetTime">--:--</strong></div>
+          </div>
+        </div>
+        <div class="obs-tile">
+          <span class="label">Pressure</span>
+          <div class="obs-value-row">
+            <strong id="pressureValue">-- kPa</strong>
+            <span id="pressureTrend" class="pressure-trend"></span>
+          </div>
+        </div>
+        <div class="obs-tile">
+          <span class="label">Visibility</span>
+          <strong id="visibilityValue">-- km</strong>
+        </div>
+        <div class="obs-tile obs-moon">
+          <div class="moon-info">
+            <span class="label">Moon Phase</span>
+            <strong id="moonPhaseName">--</strong>
+            <span id="moonIllumination" class="muted">--% illuminated</span>
+          </div>
+          <span id="moonEmoji" class="moon-emoji" aria-hidden="true">🌑</span>
+        </div>
       </div>
     </section>
 

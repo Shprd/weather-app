@@ -153,6 +153,104 @@ function readEcccNumber(node) {
   return Number.isFinite(num) ? num : null;
 }
 
+function mapDescriptionToIcon(description) {
+  const d = description || "";
+  if (/thunder|storm/i.test(d)) return "storm";
+  if (/snow|flurries|blizzard|ice|freezing|pellets/i.test(d)) return "snow";
+  if (/rain|drizzle|shower/i.test(d)) return "rain";
+  if (/fog|mist|haze|smoke/i.test(d)) return "fog";
+  if (/overcast|cloudy/i.test(d)) return "clouds";
+  if (/partly|mainly|mix|variable/i.test(d)) return "partly-cloudy";
+  if (/clear|sun/i.test(d)) return "sun";
+  return "partly-cloudy";
+}
+
+function mapEcccIconCode(code, description) {
+  const n = code !== null && code !== undefined ? Number(code) : NaN;
+  if (Number.isFinite(n)) {
+    if ([0, 1, 30].includes(n)) return "sun";
+    if ([2, 3, 4, 5, 22, 31, 32, 33, 34, 35].includes(n)) return "partly-cloudy";
+    if ([10, 20, 21].includes(n)) return "clouds";
+    if ([6, 11, 12, 13, 14, 15, 28, 36].includes(n)) return "rain";
+    if ([7, 8, 16, 17, 18, 25, 26, 27, 37, 38, 40].includes(n)) return "snow";
+    if ([23, 24, 44, 45].includes(n)) return "fog";
+    if ([19, 39, 41, 42, 43, 46, 47].includes(n)) return "storm";
+  }
+  return mapDescriptionToIcon(description);
+}
+
+function mapWmoIconCode(code) {
+  if ([0, 1].includes(code)) return "sun";
+  if (code === 2) return "partly-cloudy";
+  if (code === 3) return "clouds";
+  if ([45, 48].includes(code)) return "fog";
+  if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "rain";
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return "snow";
+  if ([95, 96, 99].includes(code)) return "storm";
+  return "partly-cloudy";
+}
+
+function getWeatherIconSvg(iconKey) {
+  const icons = {
+    sun: `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="9" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round"><line x1="24" y1="5" x2="24" y2="10"/><line x1="24" y1="38" x2="24" y2="43"/><line x1="5" y1="24" x2="10" y2="24"/><line x1="38" y1="24" x2="43" y2="24"/><line x1="10.6" y1="10.6" x2="14.1" y2="14.1"/><line x1="33.9" y1="33.9" x2="37.4" y2="37.4"/><line x1="37.4" y1="10.6" x2="33.9" y2="14.1"/><line x1="14.1" y1="33.9" x2="10.6" y2="37.4"/></g></svg>`,
+    "partly-cloudy": `<svg viewBox="0 0 48 48" fill="none"><circle cx="30" cy="17" r="7" fill="#fbbf24"/><path d="M14 36h19a7 7 0 0 0 .8-13.9A9.5 9.5 0 0 0 15.2 20 8 8 0 0 0 14 36Z" fill="#38bdf8"/></svg>`,
+    clouds: `<svg viewBox="0 0 48 48" fill="none"><path d="M13 35h22a7.5 7.5 0 0 0 1-14.9A10 10 0 0 0 16.5 17 8.5 8.5 0 0 0 13 35Z" fill="#94a3b8"/></svg>`,
+    rain: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 29h23a6.5 6.5 0 0 0 .8-12.9A9 9 0 0 0 18 14a7.5 7.5 0 0 0-6 15Z" fill="#94a3b8"/><g stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"><line x1="17" y1="34" x2="14" y2="41"/><line x1="24" y1="34" x2="21" y2="41"/><line x1="31" y1="34" x2="28" y2="41"/></g></svg>`,
+    snow: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 29h23a6.5 6.5 0 0 0 .8-12.9A9 9 0 0 0 18 14a7.5 7.5 0 0 0-6 15Z" fill="#94a3b8"/><g fill="#e2e8f0"><circle cx="17" cy="36" r="2.2"/><circle cx="24" cy="39" r="2.2"/><circle cx="31" cy="36" r="2.2"/></g></svg>`,
+    fog: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 27h23a6 6 0 0 0 .8-11.9A8.5 8.5 0 0 0 19 13a7 7 0 0 0-7 14Z" fill="#94a3b8"/><g stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"><line x1="11" y1="33" x2="37" y2="33"/><line x1="14" y1="39" x2="34" y2="39"/></g></svg>`,
+    storm: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 28h23a6.5 6.5 0 0 0 .8-12.9A9 9 0 0 0 18 13a7.5 7.5 0 0 0-6 15Z" fill="#64748b"/><path d="M25 29l-5 8h5l-2 7 7-9h-5l3-6Z" fill="#fbbf24"/></svg>`
+  };
+  return icons[iconKey] || icons["partly-cloudy"];
+}
+
+function normalizePressureTendency(raw) {
+  const val = (readEcccValue(raw) ?? "").toString().trim().toLowerCase();
+  if (val === "rising" || val === "falling" || val === "steady") return val;
+  return null;
+}
+
+function computeOpenMeteoPressureTrend(data) {
+  const cur = data?.current;
+  const times = data?.hourly?.time;
+  const pressures = data?.hourly?.pressure_msl;
+  if (!cur || !Array.isArray(times) || !Array.isArray(pressures) || !times.length) return null;
+
+  const curP = cur.pressure_msl;
+  if (typeof curP !== "number" || !Number.isFinite(curP)) return null;
+
+  const curMs = cur.time ? new Date(cur.time).getTime() : Date.now();
+  const targetMs = curMs - 3 * 3600 * 1000;
+
+  let closestIdx = -1;
+  let minDiff = Infinity;
+  for (let i = 0; i < times.length; i++) {
+    const p = pressures[i];
+    if (typeof p !== "number" || !Number.isFinite(p)) continue;
+    const diff = Math.abs(new Date(times[i]).getTime() - targetMs);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closestIdx = i;
+    }
+  }
+
+  if (closestIdx < 0) return null;
+  const delta = curP - pressures[closestIdx];
+  if (delta > 0.5) return "rising";
+  if (delta < -0.5) return "falling";
+  return "steady";
+}
+
+function isHourlySnow(icon, conditionText, temp) {
+  const cond = conditionText || "";
+  if (icon === "rain" || icon === "storm" || /rain|drizzle|shower|thunder|storm|freezing rain/i.test(cond)) {
+    return false;
+  }
+  if (icon === "snow" || /snow|flurries|blizzard|ice pellets|pellets/i.test(cond)) {
+    return true;
+  }
+  return temp !== null && temp !== undefined && temp <= 0;
+}
+
 function normalizeEcccWeather(feature) {
   const props = feature.properties || {};
   const cur = props.currentConditions || {};
@@ -174,11 +272,22 @@ function normalizeEcccWeather(feature) {
     (temp !== null && temp <= 0) ||
     /snow|flurries|blizzard|ice|freezing|pellets/i.test(description);
 
-  const hourly = hourlyRaw.slice(0, 24).map((h) => ({
-    time: h.timestamp,
-    temp: h.temperature?.value?.en ?? null,
-    precipProb: h.lop?.value?.en ?? 0
-  }));
+  const hourly = hourlyRaw.slice(0, 24).map((h) => {
+    const hTemp = readEcccNumber(h.temperature);
+    const hCond = readEcccValue(h.condition) || "";
+    const hIcon = mapEcccIconCode(h.iconCode?.value, hCond);
+    const hFeelsLike = readEcccNumber(h.windChill) ?? readEcccNumber(h.humidex) ?? hTemp;
+    const hIsSnow = isHourlySnow(hIcon, hCond, hTemp);
+
+    return {
+      time: h.timestamp,
+      temp: hTemp,
+      feelsLike: hFeelsLike,
+      icon: hIcon,
+      isSnow: hIsSnow,
+      precipProb: readEcccNumber(h.lop) ?? 0
+    };
+  });
 
   const daily = [];
   for (const f of forecastsRaw) {
@@ -189,34 +298,38 @@ function normalizeEcccWeather(feature) {
     const tempClass = tempObj?.class?.en;
     const tempVal = tempObj?.value?.en ?? null;
     const desc = f.abbreviatedForecast?.textSummary?.en || "";
+    const iconCode = f.abbreviatedForecast?.icon?.value ?? f.abbreviatedForecast?.iconCode?.value;
+    const icon = mapEcccIconCode(iconCode, desc);
     const pop = extractEcccPop(f);
+    const isSnow = isHourlySnow(icon, desc, tempVal);
     const isNight = tempClass === "low" || /night|tonight/i.test(periodName);
+
+    const periodData = {
+      description: desc,
+      icon,
+      temp: tempVal,
+      precipProb: pop,
+      isSnow
+    };
 
     if (isNight) {
       if (daily.length === 0) {
         daily.push({
           label: periodName || "Tonight",
-          description: desc,
-          precipProb: pop,
-          tempMax: null,
-          tempMin: tempVal
+          day: null,
+          night: periodData
         });
       } else {
         const prev = daily[daily.length - 1];
-        if (prev.tempMin === null) {
-          prev.tempMin = tempVal;
-          if (pop !== null) {
-            prev.precipProb = prev.precipProb !== null ? Math.max(prev.precipProb, pop) : pop;
-          }
+        if (!prev.night) {
+          prev.night = periodData;
         }
       }
     } else if (daily.length < 7) {
       daily.push({
         label: abbreviateDayLabel(periodName),
-        description: desc,
-        precipProb: pop,
-        tempMax: tempVal,
-        tempMin: null
+        day: periodData,
+        night: null
       });
     }
   }
@@ -230,10 +343,18 @@ function normalizeEcccWeather(feature) {
     expiryTime: w.expiryTime?.en || null
   }));
 
+  const icon = mapEcccIconCode(cur.iconCode?.value ?? hourlyRaw[0]?.iconCode?.value, description);
+  const sunrise = props.riseSet?.sunrise?.en || null;
+  const sunset = props.riseSet?.sunset?.en || null;
+  const pressure = readEcccNumber(cur.pressure);
+  const pressureTendency = normalizePressureTendency(cur.pressure?.tendency);
+  const visibility = readEcccNumber(cur.visibility);
+
   return {
     source: "eccc",
     stationName: props.name?.en || "Environment Canada",
-    current: { temp, feelsLike, description, windSpeed, windDirection, humidity, precipProb, isSnow },
+    current: { temp, feelsLike, description, icon, windSpeed, windDirection, humidity, precipProb, isSnow },
+    observations: { sunrise, sunset, pressure, pressureTendency, visibility },
     hourly,
     daily: daily.slice(0, 7),
     alerts
@@ -248,21 +369,67 @@ function normalizeOpenMeteoWeather(data) {
   const start = nowIdx >= 0 ? nowIdx : 0;
   const hourly = [];
   for (let i = start; i < Math.min(start + 24, data.hourly.time.length); i++) {
+    const hTemp = data.hourly.temperature_2m[i];
+    const hCode = data.hourly.weather_code?.[i];
+    const hIcon = mapWmoIconCode(hCode);
+    const hFeelsLike = data.hourly.apparent_temperature?.[i] ?? hTemp;
+    const hCond = WMO_CODES[hCode] || "";
+    const hIsSnow = isHourlySnow(hIcon, hCond, hTemp);
+
     hourly.push({
       time: data.hourly.time[i],
-      temp: data.hourly.temperature_2m[i],
+      temp: hTemp,
+      feelsLike: hFeelsLike,
+      icon: hIcon,
+      isSnow: hIsSnow,
       precipProb: data.hourly.precipitation_probability[i] ?? 0
     });
   }
 
+  const summarizePeriod = (indices, isNight, fallbackTemp, fallbackCode, fallbackPop) => {
+    const temps = indices.map((idx) => data.hourly.temperature_2m[idx]).filter((v) => typeof v === "number");
+    const pops = indices.map((idx) => data.hourly.precipitation_probability[idx]).filter((v) => typeof v === "number");
+    const codes = indices.map((idx) => data.hourly.weather_code?.[idx]).filter((v) => typeof v === "number");
+
+    const temp = temps.length ? (isNight ? Math.min(...temps) : Math.max(...temps)) : fallbackTemp;
+    const precipProb = pops.length ? Math.max(...pops) : (fallbackPop ?? 0);
+    const code = codes.length ? Math.max(...codes) : fallbackCode;
+    const description = WMO_CODES[code] || "";
+    const icon = mapWmoIconCode(code);
+
+    return {
+      description,
+      icon,
+      temp,
+      precipProb,
+      isSnow: isHourlySnow(icon, description, temp)
+    };
+  };
+
   const daily = data.daily.time.map((dateStr, i) => {
     const date = new Date(dateStr + "T12:00:00");
+    const nextDateStr = data.daily.time[i + 1];
+    const dayStart = `${dateStr}T06:00`;
+    const dayEnd = `${dateStr}T18:00`;
+    const nightEnd = nextDateStr ? `${nextDateStr}T06:00` : `${dateStr}T23:59`;
+
+    const dayIndices = [];
+    const nightIndices = [];
+    data.hourly.time.forEach((t, idx) => {
+      if (t >= dayStart && t < dayEnd) {
+        dayIndices.push(idx);
+      } else if (t >= dayEnd && t <= nightEnd) {
+        nightIndices.push(idx);
+      }
+    });
+
+    const fallbackCode = data.daily.weather_code[i];
+    const fallbackPop = data.daily.precipitation_probability_max[i] ?? 0;
+
     return {
       label: i === 0 ? "Today" : date.toLocaleDateString([], { weekday: "short" }),
-      description: WMO_CODES[data.daily.weather_code[i]] || "",
-      precipProb: data.daily.precipitation_probability_max[i] ?? 0,
-      tempMax: data.daily.temperature_2m_max[i],
-      tempMin: data.daily.temperature_2m_min[i]
+      day: summarizePeriod(dayIndices, false, data.daily.temperature_2m_max[i], fallbackCode, fallbackPop),
+      night: summarizePeriod(nightIndices, true, data.daily.temperature_2m_min[i], fallbackCode, fallbackPop)
     };
   });
 
@@ -273,11 +440,25 @@ function normalizeOpenMeteoWeather(data) {
       temp: cur.temperature_2m,
       feelsLike: cur.apparent_temperature,
       description: WMO_CODES[cur.weather_code] || "Conditions",
+      icon: mapWmoIconCode(cur.weather_code),
       windSpeed: cur.wind_speed_10m,
       windDirection: null,
       humidity: cur.relative_humidity_2m,
       precipProb: cur.precipitation_probability ?? 0,
       isSnow
+    },
+    observations: {
+      sunrise: data.daily?.sunrise?.[0] || null,
+      sunset: data.daily?.sunset?.[0] || null,
+      pressure:
+        typeof (cur.pressure_msl ?? cur.surface_pressure) === "number"
+          ? (cur.pressure_msl ?? cur.surface_pressure) / 10
+          : null,
+      pressureTendency: computeOpenMeteoPressureTrend(data),
+      visibility:
+        typeof cur.visibility === "number" && Number.isFinite(cur.visibility)
+          ? Math.round(cur.visibility / 1000)
+          : null
     },
     hourly,
     daily,
@@ -285,14 +466,32 @@ function normalizeOpenMeteoWeather(data) {
   };
 }
 
-async function fetchOpenMeteoHumidity(lat, lon) {
+async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisibility, needPressureTrend }) {
+  const fields = [];
+  if (needHumidity) fields.push("relative_humidity_2m");
+  if (needVisibility) fields.push("visibility");
+  if (needPressureTrend) fields.push("pressure_msl");
+  if (!fields.length) return {};
+
   const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const url = `${base}?latitude=${lat}&longitude=${lon}&current=relative_humidity_2m`;
+  let url = `${base}?latitude=${lat}&longitude=${lon}&current=${fields.join(",")}`;
+  if (needPressureTrend) {
+    url += "&hourly=pressure_msl&timezone=auto&past_hours=6&forecast_days=1";
+  }
+
   const res = await fetch(url);
-  if (!res.ok) return null;
+  if (!res.ok) return {};
   const data = await res.json();
-  const rh = data?.current?.relative_humidity_2m;
-  return typeof rh === "number" && Number.isFinite(rh) ? rh : null;
+  const cur = data?.current || {};
+  return {
+    humidity: typeof cur.relative_humidity_2m === "number" && Number.isFinite(cur.relative_humidity_2m)
+      ? cur.relative_humidity_2m
+      : null,
+    visibilityKm: typeof cur.visibility === "number" && Number.isFinite(cur.visibility)
+      ? Math.round(cur.visibility / 1000)
+      : null,
+    pressureTendency: needPressureTrend ? computeOpenMeteoPressureTrend(data) : null
+  };
 }
 
 async function fetchWeather(loc, options = {}) {
@@ -302,14 +501,28 @@ async function fetchWeather(loc, options = {}) {
     const eccc = await fetchNearestEcccStation(loc.lat, loc.lon);
     if (eccc) {
       const weather = normalizeEcccWeather(eccc.feature);
-      if (weather.current.humidity === null || weather.current.humidity === undefined) {
+      const needHumidity = weather.current.humidity === null || weather.current.humidity === undefined;
+      const needVisibility = weather.observations.visibility === null || weather.observations.visibility === undefined;
+      const needPressureTrend = !weather.observations.pressureTendency;
+
+      if (needHumidity || needVisibility || needPressureTrend) {
         try {
-          const fallbackRh = await fetchOpenMeteoHumidity(loc.lat, loc.lon);
-          if (fallbackRh !== null) {
-            weather.current.humidity = fallbackRh;
+          const fallback = await fetchOpenMeteoFallbackMetrics(loc.lat, loc.lon, {
+            needHumidity,
+            needVisibility,
+            needPressureTrend
+          });
+          if (needHumidity && fallback.humidity !== null) {
+            weather.current.humidity = fallback.humidity;
           }
-        } catch (rhErr) {
-          console.warn("Open-Meteo humidity fallback failed", rhErr);
+          if (needVisibility && fallback.visibilityKm !== null) {
+            weather.observations.visibility = fallback.visibilityKm;
+          }
+          if (needPressureTrend && fallback.pressureTendency) {
+            weather.observations.pressureTendency = fallback.pressureTendency;
+          }
+        } catch (fbErr) {
+          console.warn("Open-Meteo metrics fallback failed", fbErr);
         }
       }
       renderWeather(weather, options);
@@ -320,7 +533,7 @@ async function fetchWeather(loc, options = {}) {
   }
 
   const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const params = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`;
+  const params = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,pressure_msl,visibility&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
 
   try {
     const res = await fetch(`${base}?${params}`);
@@ -416,6 +629,96 @@ function renderAlerts(alerts) {
   }
 }
 
+function getMoonPhaseInfo(date = new Date()) {
+  const SYNODIC_MS = 29.53058867 * 86400 * 1000;
+  const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+  const elapsed = (((date.getTime() - REF_NEW_MOON_MS) % SYNODIC_MS) + SYNODIC_MS) % SYNODIC_MS;
+  const phase = elapsed / SYNODIC_MS;
+  const illumination = Math.round(((1 - Math.cos(2 * Math.PI * phase)) / 2) * 100);
+  const phases = [
+    { emoji: "🌑", name: "New Moon" },
+    { emoji: "🌒", name: "Waxing Crescent" },
+    { emoji: "🌓", name: "First Quarter" },
+    { emoji: "🌔", name: "Waxing Gibbous" },
+    { emoji: "🌕", name: "Full Moon" },
+    { emoji: "🌖", name: "Waning Gibbous" },
+    { emoji: "🌗", name: "Last Quarter" },
+    { emoji: "🌘", name: "Waning Crescent" }
+  ];
+  const idx = Math.floor(phase * 8 + 0.5) % 8;
+  return { ...phases[idx], illumination };
+}
+
+function renderObservations(obs) {
+  const sunriseEl = document.getElementById("sunriseTime");
+  const sunsetEl = document.getElementById("sunsetTime");
+  const arcProgress = document.getElementById("sunArcProgress");
+  const sunDot = document.getElementById("sunDot");
+
+  const sunriseDate = obs?.sunrise ? new Date(obs.sunrise) : null;
+  const sunsetDate = obs?.sunset ? new Date(obs.sunset) : null;
+  const fmtSunTime = (d) =>
+    d && !Number.isNaN(d.getTime())
+      ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : "--:--";
+
+  sunriseEl.textContent = fmtSunTime(sunriseDate);
+  sunsetEl.textContent = fmtSunTime(sunsetDate);
+
+  const arcLength = Math.PI * 56;
+  if (sunriseDate && sunsetDate && sunsetDate > sunriseDate) {
+    const now = Date.now();
+    const rawProgress = (now - sunriseDate.getTime()) / (sunsetDate.getTime() - sunriseDate.getTime());
+    const progress = Math.max(0, Math.min(1, rawProgress));
+    const theta = Math.PI * (1 - progress);
+    const dotX = 80 + 56 * Math.cos(theta);
+    const dotY = 62 - 56 * Math.sin(theta);
+
+    arcProgress.style.strokeDashoffset = (arcLength * (1 - progress)).toFixed(2);
+    sunDot.setAttribute("cx", dotX.toFixed(1));
+    sunDot.setAttribute("cy", dotY.toFixed(1));
+    sunDot.classList.remove("hidden");
+  } else {
+    arcProgress.style.strokeDashoffset = arcLength.toFixed(2);
+    sunDot.classList.add("hidden");
+  }
+
+  const pressureEl = document.getElementById("pressureValue");
+  const trendEl = document.getElementById("pressureTrend");
+  if (obs?.pressure !== null && obs?.pressure !== undefined) {
+    pressureEl.textContent = `${obs.pressure.toFixed(1)} kPa`;
+  } else {
+    pressureEl.textContent = "-- kPa";
+  }
+
+  trendEl.className = "pressure-trend";
+  trendEl.replaceChildren();
+  const trendMap = {
+    rising: { arrow: "↗", label: "Rising", cls: "trend-rising" },
+    falling: { arrow: "↘", label: "Falling", cls: "trend-falling" },
+    steady: { arrow: "→", label: "Steady", cls: "trend-steady" }
+  };
+  const trendInfo = trendMap[obs?.pressureTendency];
+  if (trendInfo) {
+    const arrowSpan = document.createElement("span");
+    arrowSpan.className = "pressure-arrow";
+    arrowSpan.textContent = trendInfo.arrow;
+    trendEl.append(arrowSpan, ` ${trendInfo.label}`);
+    trendEl.classList.add(trendInfo.cls);
+  }
+
+  const visEl = document.getElementById("visibilityValue");
+  visEl.textContent =
+    obs?.visibility !== null && obs?.visibility !== undefined
+      ? `${Math.round(obs.visibility * 10) / 10} km`
+      : "-- km";
+
+  const moon = getMoonPhaseInfo();
+  document.getElementById("moonEmoji").textContent = moon.emoji;
+  document.getElementById("moonPhaseName").textContent = moon.name;
+  document.getElementById("moonIllumination").textContent = `${moon.illumination}% illuminated`;
+}
+
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
   const cur = weather.current;
@@ -428,6 +731,7 @@ function renderWeather(weather, options = {}) {
 
   const fmtTemp = (v) => (v !== null && v !== undefined ? `${Math.round(v)}°` : "--°");
 
+  document.getElementById("currentIcon").innerHTML = getWeatherIconSvg(cur.icon);
   document.getElementById("currentTemp").textContent = fmtTemp(cur.temp);
   document.getElementById("feelsLike").textContent = `Feels ${fmtTemp(cur.feelsLike)}`;
   document.getElementById("weatherDesc").textContent = cur.description;
@@ -443,6 +747,7 @@ function renderWeather(weather, options = {}) {
   sourceEl.classList.remove("hidden");
 
   renderAlerts(weather.alerts);
+  renderObservations(weather.observations);
 
   const hourlyEl = document.getElementById("hourlyList");
   hourlyEl.replaceChildren();
@@ -451,56 +756,79 @@ function renderWeather(weather, options = {}) {
     item.className = "hour-item";
 
     const timeSpan = document.createElement("span");
-    timeSpan.className = "muted";
+    timeSpan.className = "muted hour-time";
     timeSpan.textContent = new Date(h.time).toLocaleTimeString([], { hour: "numeric" });
 
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "hour-icon";
+    iconSpan.setAttribute("aria-hidden", "true");
+    iconSpan.innerHTML = getWeatherIconSvg(h.icon);
+
     const tempStrong = document.createElement("strong");
+    tempStrong.className = "hour-temp";
     tempStrong.textContent = fmtTemp(h.temp);
 
-    const popSpan = document.createElement("span");
-    popSpan.style.color = "var(--accent)";
-    popSpan.style.fontSize = "0.75rem";
-    popSpan.textContent = `💧${h.precipProb ?? 0}%`;
+    const feelsSpan = document.createElement("span");
+    feelsSpan.className = "hour-feels";
+    feelsSpan.textContent = `Feels ${fmtTemp(h.feelsLike)}`;
 
-    item.append(timeSpan, tempStrong, popSpan);
+    const popSpan = document.createElement("span");
+    popSpan.className = "hour-pop";
+    popSpan.textContent = `${h.isSnow ? "❄️" : "💧"} ${h.precipProb ?? 0}%`;
+
+    item.append(timeSpan, iconSpan, tempStrong, feelsSpan, popSpan);
     hourlyEl.appendChild(item);
   }
 
   const dailyEl = document.getElementById("dailyList");
   dailyEl.replaceChildren();
-  for (const d of weather.daily) {
-    const row = document.createElement("div");
-    row.className = "day-row";
 
-    const daySpan = document.createElement("span");
-    daySpan.style.width = "60px";
-    daySpan.style.fontWeight = "600";
-    daySpan.textContent = d.label;
+  const renderPeriodRow = (period, isNight) => {
+    const row = document.createElement("div");
+    row.className = `period-row ${isNight ? "night-period" : "day-period"}`;
+
+    const badge = document.createElement("span");
+    badge.className = "period-badge";
+    badge.textContent = isNight ? "🌙 Night" : "☀️ Day";
+
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "period-icon";
+    iconSpan.setAttribute("aria-hidden", "true");
+    iconSpan.innerHTML = getWeatherIconSvg(period.icon);
 
     const descSpan = document.createElement("span");
-    descSpan.className = "muted";
-    descSpan.style.flex = "1";
-    descSpan.textContent = d.description;
+    descSpan.className = "period-desc muted";
+    descSpan.textContent = period.description;
 
     const popSpan = document.createElement("span");
-    popSpan.style.color = "var(--accent)";
-    popSpan.style.width = "48px";
-    popSpan.style.textAlign = "right";
-    popSpan.style.fontSize = "0.85rem";
-    popSpan.textContent = d.precipProb !== null && d.precipProb !== undefined ? `💧${d.precipProb}%` : "💧--%";
+    popSpan.className = "period-pop";
+    const popIcon = period.isSnow ? "❄️" : "💧";
+    popSpan.textContent =
+      period.precipProb !== null && period.precipProb !== undefined
+        ? `${popIcon} ${period.precipProb}%`
+        : `${popIcon} --%`;
 
-    const tempSpan = document.createElement("span");
-    tempSpan.style.width = "76px";
-    tempSpan.style.textAlign = "right";
-    const maxStrong = document.createElement("strong");
-    maxStrong.textContent = fmtTemp(d.tempMax);
-    const minMuted = document.createElement("span");
-    minMuted.className = "muted";
-    minMuted.textContent = fmtTemp(d.tempMin);
-    tempSpan.append(maxStrong, " / ", minMuted);
+    const tempStrong = document.createElement("strong");
+    tempStrong.className = "period-temp";
+    tempStrong.textContent = fmtTemp(period.temp);
 
-    row.append(daySpan, descSpan, popSpan, tempSpan);
-    dailyEl.appendChild(row);
+    row.append(badge, iconSpan, descSpan, popSpan, tempStrong);
+    return row;
+  };
+
+  for (const d of weather.daily) {
+    const group = document.createElement("div");
+    group.className = "day-group";
+
+    const heading = document.createElement("div");
+    heading.className = "day-heading";
+    heading.textContent = d.label;
+    group.appendChild(heading);
+
+    if (d.day) group.appendChild(renderPeriodRow(d.day, false));
+    if (d.night) group.appendChild(renderPeriodRow(d.night, true));
+
+    dailyEl.appendChild(group);
   }
 }
 

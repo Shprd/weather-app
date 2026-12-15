@@ -228,6 +228,159 @@ body {
   text-align: right;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
+}
+
+.temp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.weather-icon {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.weather-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Today's Observations */
+.observations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.obs-tile {
+  background: rgba(15, 23, 42, 0.5);
+  border: 1px solid rgba(51, 65, 85, 0.5);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.obs-tile .label {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.obs-sun {
+  grid-column: span 2;
+  gap: 6px;
+}
+
+.obs-moon {
+  grid-column: span 2;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.moon-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.moon-info .muted {
+  font-size: 0.78rem;
+}
+
+.moon-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.sun-arc-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.sun-arc {
+  width: 100%;
+  max-width: 220px;
+  height: 70px;
+  overflow: visible;
+}
+
+.sun-horizon {
+  stroke: var(--card-border);
+  stroke-width: 1;
+}
+
+.sun-arc-track {
+  fill: none;
+  stroke: rgba(148, 163, 184, 0.25);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 4;
+}
+
+.sun-arc-progress {
+  fill: none;
+  stroke: #fbbf24;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 175.93;
+  stroke-dashoffset: 175.93;
+}
+
+.sun-dot {
+  fill: #fbbf24;
+  stroke: #0f172a;
+  stroke-width: 2;
+}
+
+.sun-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+}
+
+.sun-times div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.obs-value-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pressure-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.pressure-arrow {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.trend-rising {
+  color: #38bdf8;
+}
+
+.trend-falling {
+  color: #fbbf24;
+}
+
+.trend-steady {
+  color: #94a3b8;
 }
 
 #currentTemp {
@@ -330,14 +483,39 @@ body {
 
 .hour-item {
   background: rgba(15, 23, 42, 0.5);
-  padding: 10px;
+  padding: 9px 8px;
   border-radius: 12px;
-  min-width: 68px;
+  min-width: 78px;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
   font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.hour-icon {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hour-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.hour-feels {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.hour-pop {
+  font-size: 0.75rem;
+  color: var(--accent);
 }
 
 .daily-list {
@@ -346,18 +524,97 @@ body {
   gap: 10px;
 }
 
-.day-row {
+.day-group {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.95rem;
-  padding-bottom: 8px;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 10px;
   border-bottom: 1px solid rgba(51, 65, 85, 0.5);
 }
 
-.day-row:last-child {
+.day-group:last-child {
   border-bottom: none;
   padding-bottom: 0;
+}
+
+.day-heading {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text);
+  padding-left: 2px;
+}
+
+.period-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+}
+
+.day-period {
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+}
+
+.night-period {
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(99, 102, 241, 0.22);
+}
+
+.period-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  width: 62px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.day-period .period-badge {
+  color: #fde68a;
+}
+
+.night-period .period-badge {
+  color: #a5b4fc;
+}
+
+.period-icon {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.period-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.period-desc {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.period-pop {
+  color: var(--accent);
+  font-size: 0.78rem;
+  width: 52px;
+  text-align: right;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.period-temp {
+  width: 34px;
+  text-align: right;
+  flex-shrink: 0;
 }
 
 /* Modal */
