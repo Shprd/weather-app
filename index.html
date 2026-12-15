@@ -19,74 +19,88 @@
       <button id="openAddModalBtn" class="add-loc-btn" title="Add Location">+ City</button>
     </header>
 
-    <!-- Active Weather Alerts -->
-    <section id="alertsContainer" class="alerts-container hidden" aria-live="polite"></section>
+    <div id="forecastView" class="forecast-view">
+      <!-- Active Weather Alerts -->
+      <section id="alertsContainer" class="alerts-container hidden" aria-live="polite"></section>
 
-    <!-- Current Conditions -->
-    <section class="card current-card">
-      <div class="current-header">
-        <div>
-          <h1 id="cityName">Locating...</h1>
-          <p id="weatherDesc" class="muted">--</p>
-          <span id="dataSource" class="source-badge hidden"></span>
-        </div>
-        <div class="temp-block">
-          <div class="temp-row">
-            <span id="currentIcon" class="weather-icon" aria-hidden="true"></span>
-            <span id="currentTemp">--°</span>
+      <!-- Current Conditions -->
+      <section class="card current-card">
+        <div class="current-header">
+          <div>
+            <h1 id="cityName">Locating...</h1>
+            <p id="weatherDesc" class="muted">--</p>
+            <span id="dataSource" class="source-badge hidden"></span>
           </div>
-          <span id="feelsLike" class="muted">Feels --°</span>
+          <div class="temp-block">
+            <div class="temp-row">
+              <span id="currentIcon" class="weather-icon" aria-hidden="true"></span>
+              <span id="currentTemp">--°</span>
+            </div>
+            <span id="feelsLike" class="muted">Feels --°</span>
+          </div>
         </div>
-      </div>
-      <div class="metrics-row">
-        <div><span class="label">Wind</span><strong id="windSpeed">-- km/h</strong></div>
-        <div><span class="label">Humidity</span><strong id="humidity">--%</strong></div>
-        <div><span class="label">Precip</span><strong id="precipProb">--%</strong></div>
-      </div>
-    </section>
+        <div class="metrics-row">
+          <div><span class="label">Wind</span><strong id="windSpeed">-- km/h</strong></div>
+          <div><span class="label">Humidity</span><strong id="humidity">--%</strong></div>
+          <div><span class="label">Precip</span><strong id="precipProb">--%</strong></div>
+        </div>
+      </section>
 
-    <!-- Today's Observations -->
-    <section class="card observations-card">
-      <h2>Today's Observations</h2>
-      <div class="observations-grid">
-        <div class="obs-tile obs-sun">
-          <div class="sun-arc-wrap">
-            <svg class="sun-arc" viewBox="0 0 160 70" aria-hidden="true">
-              <line x1="16" y1="62" x2="144" y2="62" class="sun-horizon" />
-              <path d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-track" />
-              <path id="sunArcProgress" d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-progress" />
-              <circle id="sunDot" cx="24" cy="62" r="5" class="sun-dot hidden" />
-            </svg>
+      <!-- Today's Observations -->
+      <section class="card observations-card">
+        <h2>Today's Observations</h2>
+        <div class="observations-grid">
+          <div class="obs-tile obs-sun">
+            <div class="sun-arc-wrap">
+              <svg class="sun-arc" viewBox="0 0 160 70" aria-hidden="true">
+                <line x1="16" y1="62" x2="144" y2="62" class="sun-horizon" />
+                <path d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-track" />
+                <path id="sunArcProgress" d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-progress" />
+                <circle id="sunDot" cx="24" cy="62" r="5" class="sun-dot hidden" />
+              </svg>
+            </div>
+            <div class="sun-times">
+              <div><span class="label">Sunrise</span><strong id="sunriseTime">--:--</strong></div>
+              <div style="text-align: right;"><span class="label">Sunset</span><strong id="sunsetTime">--:--</strong></div>
+            </div>
           </div>
-          <div class="sun-times">
-            <div><span class="label">Sunrise</span><strong id="sunriseTime">--:--</strong></div>
-            <div style="text-align: right;"><span class="label">Sunset</span><strong id="sunsetTime">--:--</strong></div>
+          <div class="obs-tile">
+            <span class="label">Pressure</span>
+            <div class="obs-value-row">
+              <strong id="pressureValue">-- kPa</strong>
+              <span id="pressureTrend" class="pressure-trend"></span>
+            </div>
+          </div>
+          <div class="obs-tile">
+            <span class="label">Visibility</span>
+            <strong id="visibilityValue">-- km</strong>
+          </div>
+          <div class="obs-tile obs-moon">
+            <div class="moon-info">
+              <span class="label">Moon Phase</span>
+              <strong id="moonPhaseName">--</strong>
+              <span id="moonIllumination" class="muted">--% illuminated</span>
+            </div>
+            <span id="moonEmoji" class="moon-emoji" aria-hidden="true">🌑</span>
           </div>
         </div>
-        <div class="obs-tile">
-          <span class="label">Pressure</span>
-          <div class="obs-value-row">
-            <strong id="pressureValue">-- kPa</strong>
-            <span id="pressureTrend" class="pressure-trend"></span>
-          </div>
-        </div>
-        <div class="obs-tile">
-          <span class="label">Visibility</span>
-          <strong id="visibilityValue">-- km</strong>
-        </div>
-        <div class="obs-tile obs-moon">
-          <div class="moon-info">
-            <span class="label">Moon Phase</span>
-            <strong id="moonPhaseName">--</strong>
-            <span id="moonIllumination" class="muted">--% illuminated</span>
-          </div>
-          <span id="moonEmoji" class="moon-emoji" aria-hidden="true">🌑</span>
-        </div>
-      </div>
-    </section>
+      </section>
+
+      <!-- Hourly Forecast -->
+      <section class="card">
+        <h2>Next 24 Hours</h2>
+        <div id="hourlyList" class="hourly-scroll"></div>
+      </section>
+
+      <!-- 7-Day Forecast -->
+      <section class="card">
+        <h2>7-Day Forecast</h2>
+        <div id="dailyList" class="daily-list"></div>
+      </section>
+    </div>
 
     <!-- Interactive Past + Future Radar -->
-    <section class="card radar-card">
+    <section id="radarView" class="card radar-card hidden">
       <div class="section-header">
         <h2>Radar (Past & Future)</h2>
         <span id="radarBadge" class="badge past">PAST</span>
@@ -98,19 +112,27 @@
         <span id="radarTime" class="time-label">--:--</span>
       </div>
     </section>
-
-    <!-- Hourly Forecast -->
-    <section class="card">
-      <h2>Next 24 Hours</h2>
-      <div id="hourlyList" class="hourly-scroll"></div>
-    </section>
-
-    <!-- 7-Day Forecast -->
-    <section class="card">
-      <h2>7-Day Forecast</h2>
-      <div id="dailyList" class="daily-list"></div>
-    </section>
   </div>
+
+  <!-- Fixed Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="View navigation">
+    <button id="navForecastBtn" class="nav-tab-btn active" type="button" aria-pressed="true">
+      <svg class="nav-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+      </svg>
+      <span>Forecast</span>
+    </button>
+    <button id="navRadarBtn" class="nav-tab-btn" type="button" aria-pressed="false">
+      <svg class="nav-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 20a8 8 0 1 0-8-8"></path>
+        <path d="M12 16a4 4 0 1 0-4-4"></path>
+        <circle cx="12" cy="12" r="1"></circle>
+        <path d="M12 12l5-5"></path>
+      </svg>
+      <span>Radar</span>
+    </button>
+  </nav>
 
   <!-- Add Location Modal (Max 3 Fixed Locations) -->
   <div id="addModal" class="modal hidden">

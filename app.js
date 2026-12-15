@@ -7,6 +7,7 @@ const AUTO_REFRESH_MS = 10 * 60 * 1000;
 let savedLocations = JSON.parse(localStorage.getItem("savedWeatherLocs")) || [];
 let gpsLocation = { ...FALLBACK_LOC };
 let activeLocation = gpsLocation;
+let activeView = "forecast";
 let lastFetchTime = 0;
 
 let map, radarLayers = [];
@@ -51,10 +52,12 @@ document.addEventListener("visibilitychange", () => {
 
 function initMap() {
   map = L.map("radarMap", { zoomControl: false }).setView([activeLocation.lat, activeLocation.lon], 7);
+
+  // Full-detail OpenStreetMap (streets, neighborhoods, rivers, single set of labels)
   const osmHost = ["tile", "openstreetmap", "org"].join(".");
   L.tileLayer(`https://${osmHost}/{z}/{x}/{y}.png`, {
     attribution: "&copy; OpenStreetMap",
-    maxZoom: 12
+    maxZoom: 16
   }).addTo(map);
 }
 
@@ -917,7 +920,7 @@ function showRadarFrame(idx) {
   currentFrameIdx = idx;
 
   radarFrames.forEach((f, i) => {
-    f.layer.setOpacity(i === idx ? 0.75 : 0);
+    f.layer.setOpacity(i === idx ? 0.58 : 0);
   });
 
   const frame = radarFrames[idx];
@@ -986,7 +989,29 @@ function removeSavedLocation(index) {
   }
 }
 
+function switchView(viewName) {
+  activeView = viewName;
+  const isRadar = viewName === "radar";
+
+  document.getElementById("forecastView").classList.toggle("hidden", isRadar);
+  document.getElementById("radarView").classList.toggle("hidden", !isRadar);
+
+  const forecastBtn = document.getElementById("navForecastBtn");
+  const radarBtn = document.getElementById("navRadarBtn");
+  forecastBtn.classList.toggle("active", !isRadar);
+  forecastBtn.setAttribute("aria-pressed", String(!isRadar));
+  radarBtn.classList.toggle("active", isRadar);
+  radarBtn.setAttribute("aria-pressed", String(isRadar));
+
+  if (isRadar && map) {
+    map.invalidateSize();
+  }
+}
+
 function setupUIEvents() {
+  document.getElementById("navForecastBtn").onclick = () => switchView("forecast");
+  document.getElementById("navRadarBtn").onclick = () => switchView("radar");
+
   document.getElementById("playPauseBtn").onclick = () => {
     isPlaying = !isPlaying;
     document.getElementById("playPauseBtn").textContent = isPlaying ? "Pause" : "Play";

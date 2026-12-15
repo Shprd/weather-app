@@ -20,13 +20,19 @@ body {
   color: var(--text);
   display: flex;
   justify-content: center;
-  padding-bottom: 24px;
+  padding-bottom: 84px;
 }
 
 .app-container {
   width: 100%;
   max-width: 480px;
   padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.forecast-view {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -438,7 +444,8 @@ body {
 }
 
 #radarMap {
-  height: 280px;
+  height: calc(100vh - 190px);
+  min-height: 320px;
   width: 100%;
   border-radius: 12px;
   z-index: 1;
@@ -694,5 +701,52 @@ body {
 }
 
 #radarMap .leaflet-tile-pane .leaflet-layer:first-child {
-  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+  filter: invert(92%) hue-rotate(180deg) brightness(105%) contrast(88%);
+}
+
+/* Fixed Bottom Navigation */
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--card-border);
+  z-index: 900;
+}
+
+.nav-tab-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.nav-tab-btn.active {
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.nav-tab-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
 }
