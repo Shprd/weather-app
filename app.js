@@ -665,6 +665,14 @@ function getMoonPhaseInfo(date = new Date()) {
 }
 
 function renderObservations(obs) {
+  const obsDateEl = document.getElementById("obsDate");
+  if (obsDateEl) {
+    obsDateEl.textContent = new Date().toLocaleDateString("en-CA", {
+      weekday: "short",
+      month: "short",
+      day: "numeric"
+    });
+  }
   const sunriseEl = document.getElementById("sunriseTime");
   const sunsetEl = document.getElementById("sunsetTime");
   const arcProgress = document.getElementById("sunArcProgress");
@@ -685,10 +693,23 @@ function renderObservations(obs) {
   sunsetEl.textContent = fmtSunTime(sunsetDate);
 
   const arcLength = Math.PI * 56;
-  if (sunriseDate && sunsetDate && sunsetDate > sunriseDate) {
-    const now = Date.now();
-    const rawProgress = (now - sunriseDate.getTime()) / (sunsetDate.getTime() - sunriseDate.getTime());
-    const progress = Math.max(0, Math.min(1, rawProgress));
+  if (sunriseDate && sunsetDate && !Number.isNaN(sunriseDate.getTime()) && !Number.isNaN(sunsetDate.getTime())) {
+    const now = new Date();
+    const todaySunrise = new Date(now);
+    todaySunrise.setHours(sunriseDate.getHours(), sunriseDate.getMinutes(), 0, 0);
+
+    const todaySunset = new Date(now);
+    todaySunset.setHours(sunsetDate.getHours(), sunsetDate.getMinutes(), 0, 0);
+
+    let progress = 0;
+    if (now >= todaySunset) {
+      progress = 1;
+    } else if (now <= todaySunrise) {
+      progress = 0;
+    } else {
+      progress = (now - todaySunrise) / (todaySunset - todaySunrise);
+    }
+
     const theta = Math.PI * (1 - progress);
     const dotX = 80 + 56 * Math.cos(theta);
     const dotY = 62 - 56 * Math.sin(theta);
@@ -696,6 +717,7 @@ function renderObservations(obs) {
     arcProgress.style.strokeDashoffset = (arcLength * (1 - progress)).toFixed(2);
     sunDot.setAttribute("cx", dotX.toFixed(1));
     sunDot.setAttribute("cy", dotY.toFixed(1));
+    sunDot.style.opacity = now >= todaySunset || now <= todaySunrise ? "0.45" : "1";
     sunDot.classList.remove("hidden");
   } else {
     arcProgress.style.strokeDashoffset = arcLength.toFixed(2);
@@ -736,7 +758,7 @@ function renderObservations(obs) {
   document.getElementById("moonEmoji").textContent = moon.emoji;
   document.getElementById("moonPhaseName").textContent = moon.name;
   document.getElementById("moonIllumination").textContent = `${moon.illumination}% illuminated`;
-}
+}S
 
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
