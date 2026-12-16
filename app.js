@@ -1142,6 +1142,8 @@ function switchView(viewName) {
   radarBtn.classList.toggle("active", isRadar);
   radarBtn.setAttribute("aria-pressed", String(isRadar));
 
+  window.scrollTo(0, 0);
+  
   if (isRadar && map) {
     map.invalidateSize();
   }
