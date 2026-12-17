@@ -945,6 +945,7 @@ function addRadarWmsFrame(wmsUrl, layerName, type, timestampMs) {
     transparent: true,
     version: "1.3.0",
     crs: L.CRS.EPSG3857,
+    detectRetina: true,
     opacity: 0,
     zIndex: 10,
     time: isoTime
@@ -1006,24 +1007,22 @@ function renderRadarLegend(mode) {
   legendEl.replaceChildren();
 
   if (mode === "type") {
-    const row = document.createElement("div");
-    row.className = "radar-legend-types";
-    const items = [
-      { label: "Rain", color: "#22c55e" },
-      { label: "Snow", color: "#38bdf8" },
-      { label: "Freezing Rain", color: "#f472b6" },
-      { label: "Ice Pellets", color: "#a855f7" }
-    ];
-    items.forEach(({ label, color }) => {
-      const item = document.createElement("span");
-      item.className = "radar-legend-item";
-      const dot = document.createElement("span");
-      dot.className = "legend-dot";
-      dot.style.backgroundColor = color;
-      item.append(dot, document.createTextNode(label));
-      row.appendChild(item);
+    const wrap = document.createElement("div");
+    wrap.className = "radar-legend-types";
+
+    const bar = document.createElement("div");
+    bar.className = "radar-legend-type-bar";
+
+    const labels = document.createElement("div");
+    labels.className = "radar-legend-type-labels";
+    ["Rain", "Snow", "Freezing Rain", "Ice Pellets"].forEach(text => {
+      const span = document.createElement("span");
+      span.textContent = text;
+      labels.appendChild(span);
     });
-    legendEl.appendChild(row);
+
+    wrap.append(bar, labels);
+    legendEl.appendChild(wrap);
     return;
   }
 
