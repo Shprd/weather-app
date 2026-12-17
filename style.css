@@ -396,17 +396,32 @@ body {
 }
 
 .metrics-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 8px;
   border-top: 1px solid var(--card-border);
   padding-top: 12px;
   font-size: 0.9rem;
 }
 
-.metrics-row div {
+.metrics-row > div {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Center Humidity (2nd item) and Visibility (5th item) in the middle column */
+.metrics-row > div:nth-child(2),
+.metrics-row > div:nth-child(5) {
+  align-items: center;
+  text-align: center;
+}
+
+/* Right-align Precip (3rd item) and future UV Index (6th item) */
+.metrics-row > div:nth-child(3),
+.metrics-row > div:nth-child(6) {
+  align-items: flex-end;
+  text-align: right;
 }
 
 .metrics-row .label {

@@ -482,6 +482,10 @@ function normalizeOpenMeteoWeather(data) {
       visibility:
         typeof cur.visibility === "number" && Number.isFinite(cur.visibility)
           ? Math.round(cur.visibility / 1000)
+          : null,
+      uvIndex:
+        typeof cur.uv_index === "number" && Number.isFinite(cur.uv_index)
+          ? cur.uv_index
           : null
     },
     hourly,
@@ -490,11 +494,12 @@ function normalizeOpenMeteoWeather(data) {
   };
 }
 
-async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisibility, needPressureTrend }) {
+async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisibility, needPressureTrend, needUvIndex }) {
   const fields = [];
   if (needHumidity) fields.push("relative_humidity_2m");
   if (needVisibility) fields.push("visibility");
   if (needPressureTrend) fields.push("pressure_msl");
+  if (needUvIndex) fields.push("uv_index");
   if (!fields.length) return {};
 
   const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
@@ -514,7 +519,10 @@ async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisib
     visibilityKm: typeof cur.visibility === "number" && Number.isFinite(cur.visibility)
       ? Math.round(cur.visibility / 1000)
       : null,
-    pressureTendency: needPressureTrend ? computeOpenMeteoPressureTrend(data) : null
+    pressureTendency: needPressureTrend ? computeOpenMeteoPressureTrend(data) : null,
+    uvIndex: typeof cur.uv_index === "number" && Number.isFinite(cur.uv_index)
+      ? cur.uv_index
+      : null
   };
 }
 
@@ -528,13 +536,15 @@ async function fetchWeather(loc, options = {}) {
       const needHumidity = weather.current.humidity === null || weather.current.humidity === undefined;
       const needVisibility = weather.observations.visibility === null || weather.observations.visibility === undefined;
       const needPressureTrend = !weather.observations.pressureTendency;
+      const needUvIndex = weather.observations.uvIndex === null || weather.observations.uvIndex === undefined;
 
-      if (needHumidity || needVisibility || needPressureTrend) {
+      if (needHumidity || needVisibility || needPressureTrend || needUvIndex) {
         try {
           const fallback = await fetchOpenMeteoFallbackMetrics(loc.lat, loc.lon, {
             needHumidity,
             needVisibility,
-            needPressureTrend
+            needPressureTrend,
+            needUvIndex
           });
           if (needHumidity && fallback.humidity !== null) {
             weather.current.humidity = fallback.humidity;
@@ -544,6 +554,9 @@ async function fetchWeather(loc, options = {}) {
           }
           if (needPressureTrend && fallback.pressureTendency) {
             weather.observations.pressureTendency = fallback.pressureTendency;
+          }
+          if (needUvIndex && fallback.uvIndex !== null && fallback.uvIndex !== undefined) {
+            weather.observations.uvIndex = fallback.uvIndex;
           }
         } catch (fbErr) {
           console.warn("Open-Meteo metrics fallback failed", fbErr);
@@ -557,7 +570,7 @@ async function fetchWeather(loc, options = {}) {
   }
 
   const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const params = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,pressure_msl,visibility&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
+  const params = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
 
   try {
     const res = await fetch(`${base}?${params}`);
@@ -763,11 +776,27 @@ function renderObservations(obs) {
       ? `${Math.round(obs.visibility * 10) / 10} km`
       : "-- km";
 
+  const uvEl = document.getElementById("uvIndex");
+  if (uvEl) {
+    const uvVal = obs?.uvIndex;
+    if (uvVal !== null && uvVal !== undefined && !Number.isNaN(Number(uvVal))) {
+      const rounded = Math.round(Number(uvVal));
+      let risk = "Low";
+      if (rounded >= 11) risk = "Extreme";
+      else if (rounded >= 8) risk = "Very High";
+      else if (rounded >= 6) risk = "High";
+      else if (rounded >= 3) risk = "Moderate";
+      uvEl.textContent = `${rounded} (${risk})`;
+    } else {
+      uvEl.textContent = "--";
+    }
+  }
+
   const moon = getMoonPhaseInfo();
   document.getElementById("moonEmoji").textContent = moon.emoji;
   document.getElementById("moonPhaseName").textContent = moon.name;
   document.getElementById("moonIllumination").textContent = `${moon.illumination}% illuminated`;
-}S
+}
 
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();

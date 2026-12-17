@@ -40,10 +40,19 @@
           </div>
         </div>
         <div class="metrics-row">
-          <div><span class="label">Wind</span><strong id="windSpeed">-- km/h</strong></div>
-          <div><span class="label">Humidity</span><strong id="humidity">--%</strong></div>
-          <div><span class="label">Precip</span><strong id="precipProb">--%</strong></div>
+        <div><span class="label">Wind</span><strong id="windSpeed">-- km/h</strong></div>
+        <div><span class="label">Humidity</span><strong id="humidity">--%</strong></div>
+        <div><span class="label">Precip</span><strong id="precipProb">--%</strong></div>
+        <div>
+          <span class="label">Pressure</span>
+          <div class="obs-value-row">
+            <strong id="pressureValue">-- kPa</strong>
+            <span id="pressureTrend" class="pressure-trend"></span>
+          </div>
         </div>
+        <div><span class="label">Visibility</span><strong id="visibilityValue">-- km</strong></div>
+        <div><span class="label">UV Index</span><strong id="uvIndex">--</strong></div>
+      </div>
       </section>
 
       <!-- Today's Observations -->
@@ -66,17 +75,6 @@
               <div><span class="label">Sunrise</span><strong id="sunriseTime">--:--</strong></div>
               <div style="text-align: right;"><span class="label">Sunset</span><strong id="sunsetTime">--:--</strong></div>
             </div>
-          </div>
-          <div class="obs-tile">
-            <span class="label">Pressure</span>
-            <div class="obs-value-row">
-              <strong id="pressureValue">-- kPa</strong>
-              <span id="pressureTrend" class="pressure-trend"></span>
-            </div>
-          </div>
-          <div class="obs-tile">
-            <span class="label">Visibility</span>
-            <strong id="visibilityValue">-- km</strong>
           </div>
           <div class="obs-tile obs-moon">
             <div class="moon-info">
