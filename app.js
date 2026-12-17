@@ -183,36 +183,45 @@ function mapDescriptionToIcon(description) {
 function mapEcccIconCode(code, description) {
   const n = code !== null && code !== undefined ? Number(code) : NaN;
   if (Number.isFinite(n)) {
-    if ([0, 1, 30].includes(n)) return "sun";
-    if ([2, 3, 4, 5, 22, 31, 32, 33, 34, 35].includes(n)) return "partly-cloudy";
+    if ([0, 1].includes(n)) return "sun";
+    if ([30, 31].includes(n)) return "moon";
+    if ([2, 3, 4, 5, 22].includes(n)) return "partly-cloudy";
+    if ([32, 33, 34, 35].includes(n)) return "partly-cloudy-night";
     if ([10, 20, 21].includes(n)) return "clouds";
     if ([6, 11, 12, 13, 14, 15, 28, 36].includes(n)) return "rain";
     if ([7, 8, 16, 17, 18, 25, 26, 27, 37, 38, 40].includes(n)) return "snow";
     if ([23, 24, 44, 45].includes(n)) return "fog";
-    if ([19, 39, 41, 42, 43, 46, 47].includes(n)) return "storm";
+    if ([9, 19, 39, 41, 42, 43, 46, 47].includes(n)) return "storm";
   }
-  return mapDescriptionToIcon(description);
+  const fallback = mapDescriptionToIcon(description);
+  const hour = new Date().getHours();
+  const isNightNow = hour < 7 || hour >= 18;
+  if (isNightNow && fallback === "sun") return "moon";
+  if (isNightNow && fallback === "partly-cloudy") return "partly-cloudy-night";
+  return fallback;
 }
 
-function mapWmoIconCode(code) {
-  if ([0, 1].includes(code)) return "sun";
-  if (code === 2) return "partly-cloudy";
+function mapWmoIconCode(code, isNight = false) {
+  if ([0, 1].includes(code)) return isNight ? "moon" : "sun";
+  if (code === 2) return isNight ? "partly-cloudy-night" : "partly-cloudy";
   if (code === 3) return "clouds";
   if ([45, 48].includes(code)) return "fog";
   if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(code)) return "rain";
   if ([71, 73, 75, 77, 85, 86].includes(code)) return "snow";
   if ([95, 96, 99].includes(code)) return "storm";
-  return "partly-cloudy";
+  return isNight ? "partly-cloudy-night" : "partly-cloudy";
 }
 
 function getWeatherIconSvg(iconKey) {
   const icons = {
     sun: `<svg viewBox="0 0 48 48" fill="none"><circle cx="24" cy="24" r="9" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round"><line x1="24" y1="5" x2="24" y2="10"/><line x1="24" y1="38" x2="24" y2="43"/><line x1="5" y1="24" x2="10" y2="24"/><line x1="38" y1="24" x2="43" y2="24"/><line x1="10.6" y1="10.6" x2="14.1" y2="14.1"/><line x1="33.9" y1="33.9" x2="37.4" y2="37.4"/><line x1="37.4" y1="10.6" x2="33.9" y2="14.1"/><line x1="14.1" y1="33.9" x2="10.6" y2="37.4"/></g></svg>`,
-    "partly-cloudy": `<svg viewBox="0 0 48 48" fill="none"><circle cx="30" cy="17" r="7" fill="#fbbf24"/><path d="M14 36h19a7 7 0 0 0 .8-13.9A9.5 9.5 0 0 0 15.2 20 8 8 0 0 0 14 36Z" fill="#38bdf8"/></svg>`,
-    clouds: `<svg viewBox="0 0 48 48" fill="none"><path d="M13 35h22a7.5 7.5 0 0 0 1-14.9A10 10 0 0 0 16.5 17 8.5 8.5 0 0 0 13 35Z" fill="#94a3b8"/></svg>`,
+    moon: `<svg viewBox="0 0 48 48" fill="none"><path d="M31.5 29.5A12.5 12.5 0 0 1 18.5 11a12.5 12.5 0 1 0 16.5 16.5c-1.1.7-2.3 1.4-3.5 2Z" fill="#fde68a"/></svg>`,
+    "partly-cloudy": `<svg viewBox="0 0 48 48" fill="none"><circle cx="30" cy="17" r="7" fill="#fbbf24"/><path d="M14 36h19a7 7 0 0 0 .8-13.9A9.5 9.5 0 0 0 15.2 20 8 8 0 0 0 14 36Z" fill="#e2e8f0"/></svg>`,
+    "partly-cloudy-night": `<svg viewBox="0 0 48 48" fill="none"><path d="M32 22.5A7.5 7.5 0 0 1 24.5 11a7.5 7.5 0 1 0 9.8 9.8c-.7.5-1.5 1.1-2.3 1.7Z" fill="#fde68a"/><path d="M13 36h19a7 7 0 0 0 .8-13.9A9.5 9.5 0 0 0 14.2 20 8 8 0 0 0 13 36Z" fill="#cbd5e1"/></svg>`,
+    clouds: `<svg viewBox="0 0 48 48" fill="none"><path d="M13 35h22a7.5 7.5 0 0 0 1-14.9A10 10 0 0 0 16.5 17 8.5 8.5 0 0 0 13 35Z" fill="#cbd5e1"/></svg>`,
     rain: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 29h23a6.5 6.5 0 0 0 .8-12.9A9 9 0 0 0 18 14a7.5 7.5 0 0 0-6 15Z" fill="#94a3b8"/><g stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"><line x1="17" y1="34" x2="14" y2="41"/><line x1="24" y1="34" x2="21" y2="41"/><line x1="31" y1="34" x2="28" y2="41"/></g></svg>`,
     snow: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 29h23a6.5 6.5 0 0 0 .8-12.9A9 9 0 0 0 18 14a7.5 7.5 0 0 0-6 15Z" fill="#94a3b8"/><g fill="#e2e8f0"><circle cx="17" cy="36" r="2.2"/><circle cx="24" cy="39" r="2.2"/><circle cx="31" cy="36" r="2.2"/></g></svg>`,
-    fog: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 27h23a6 6 0 0 0 .8-11.9A8.5 8.5 0 0 0 19 13a7 7 0 0 0-7 14Z" fill="#94a3b8"/><g stroke="#94a3b8" stroke-width="2.5" stroke-linecap="round"><line x1="11" y1="33" x2="37" y2="33"/><line x1="14" y1="39" x2="34" y2="39"/></g></svg>`,
+    fog: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 27h23a6 6 0 0 0 .8-11.9A8.5 8.5 0 0 0 19 13a7 7 0 0 0-7 14Z" fill="#94a3b8"/><g stroke="#cbd5e1" stroke-width="2.5" stroke-linecap="round"><line x1="11" y1="33" x2="37" y2="33"/><line x1="14" y1="39" x2="34" y2="39"/></g></svg>`,
     storm: `<svg viewBox="0 0 48 48" fill="none"><path d="M12 28h23a6.5 6.5 0 0 0 .8-12.9A9 9 0 0 0 18 13a7.5 7.5 0 0 0-6 15Z" fill="#64748b"/><path d="M25 29l-5 8h5l-2 7 7-9h-5l3-6Z" fill="#fbbf24"/></svg>`
   };
   return icons[iconKey] || icons["partly-cloudy"];
