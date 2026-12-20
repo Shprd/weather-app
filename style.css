@@ -449,27 +449,6 @@ body {
   margin-left: auto;
 }
 
-.radar-mode-toggle {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--bg);
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-}
-
-.radar-mode-btn {
-  background: transparent;
-  color: var(--muted);
-  border: none;
-  padding: 4px 9px;
-  border-radius: 8px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
 .radar-mode-btn.active {
   background: var(--accent);
   color: #0f172a;
@@ -487,10 +466,6 @@ body {
   color: var(--accent);
 }
 
-.badge.future {
-  background: rgba(168, 85, 247, 0.25);
-  color: #d8b4fe;
-}
 
 #radarMap {
   height: calc(100dvh - 310px);
@@ -498,10 +473,6 @@ body {
   width: 100%;
   border-radius: 12px;
   z-index: 1;
-}
-
-#radarMap .leaflet-overlay-pane img {
-  filter: blur(1.8px) saturate(1.15);
 }
 
 .radar-legend {
@@ -534,12 +505,6 @@ body {
   background: linear-gradient(90deg, #38bdf8 0%, #22c55e 28%, #eab308 56%, #f97316 80%, #ef4444 100%);
 }
 
-.radar-legend-types {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
 .radar-legend-type-bar {
   height: 8px;
   width: 100%;
@@ -555,15 +520,6 @@ body {
     #a855f7 78%,
     #a855f7 100%
   );
-}
-
-.radar-legend-type-labels {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  text-align: center;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--muted);
 }
 
 .radar-controls {
