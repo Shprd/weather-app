@@ -156,17 +156,15 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-const ECCC_PROPS = "properties=name,provinceCode,currentConditions,hourlyForecastGroup,forecastGroup,warnings,riseSet";
-
 async function fetchNearestEcccStation(lat, lon) {
   const base = makeUrl(["api", "weather", "gc", "ca"], "collections/citypageweather-realtime/items");
   const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)}`;
 
-  // 1. Fast path: direct single-station lookup from saved station ID + trimmed properties
+  // 1. Fast path: direct single-station lookup from saved station ID
   const cachedId = stationIdCache[cacheKey];
   if (cachedId) {
     try {
-      const directRes = await fetch(`${base}/${encodeURIComponent(cachedId)}?f=json&${ECCC_PROPS}`);
+      const directRes = await fetch(`${base}/${encodeURIComponent(cachedId)}?f=json`);
       if (directRes.ok) {
         const item = await directRes.json();
         if (item?.properties?.currentConditions) return item;
@@ -179,7 +177,7 @@ async function fetchNearestEcccStation(lat, lon) {
   // 2. Tight-to-wide bbox fallback for new locations
   for (const [deg, limit] of [[0.25, 5], [0.6, 12], [ECCC_BBOX_DEG, 25]]) {
     const bbox = `${lon - deg},${lat - deg},${lon + deg},${lat + deg}`;
-    const url = `${base}?f=json&bbox=${bbox}&limit=${limit}&${ECCC_PROPS}`;
+    const url = `${base}?f=json&bbox=${bbox}&limit=${limit}`;
 
     const res = await fetch(url);
     if (!res.ok) throw new Error(`ECCC HTTP ${res.status}`);
