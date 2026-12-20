@@ -55,12 +55,15 @@ function makeUrl(hostParts, path) {
   return `https://${hostParts.join(".")}/${path}`;
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+let appInitialized = false;
+function initApp() {
+  if (appInitialized) return;
+  appInitialized = true;
   initMap();
   setupUIEvents();
   renderTabs();
   detectGPS();
-});
+}
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !lastFetchTime) return;
@@ -644,39 +647,6 @@ function normalizeOpenMeteoWeather(data) {
   };
 }
 
-async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisibility, needPressureTrend, needUvIndex }) {
-  const fields = [];
-  if (needHumidity) fields.push("relative_humidity_2m");
-  if (needVisibility) fields.push("visibility");
-  if (needPressureTrend) fields.push("pressure_msl");
-  if (needUvIndex) fields.push("uv_index");
-  if (!fields.length) return {};
-
-  const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  let url = `${base}?latitude=${lat}&longitude=${lon}&current=${fields.join(",")}&timezone=auto`;
-  if (needPressureTrend) {
-    url += "&hourly=pressure_msl&past_hours=6&forecast_days=1";
-  }
-
-  const res = await fetch(url);
-  if (!res.ok) return {};
-  const data = await res.json();
-  const cur = data?.current || {};
-  return {
-    timeZone: data.timezone || null,
-    humidity: typeof cur.relative_humidity_2m === "number" && Number.isFinite(cur.relative_humidity_2m)
-      ? cur.relative_humidity_2m
-      : null,
-    visibilityKm: typeof cur.visibility === "number" && Number.isFinite(cur.visibility)
-      ? Math.round(cur.visibility / 1000)
-      : null,
-    pressureTendency: needPressureTrend ? computeOpenMeteoPressureTrend(data) : null,
-    uvIndex: typeof cur.uv_index === "number" && Number.isFinite(cur.uv_index)
-      ? cur.uv_index
-      : null
-  };
-}
-
 const weatherCache = new Map();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -884,14 +854,41 @@ function getMoonPhaseInfo(date = new Date()) {
   return { ...phases[idx], illumination };
 }
 
-function renderObservations(obs) {
+function getZonedClockParts(date, timeZone) {
+  if (!timeZone) {
+    return {
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+      hour: date.getHours(),
+      minute: date.getMinutes()
+    };
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(date);
+  const get = (t) => Number(parts.find((p) => p.type === t)?.value || 0);
+  return {
+    year: get("year"),
+    month: get("month"),
+    day: get("day"),
+    hour: get("hour") === 24 ? 0 : get("hour"),
+    minute: get("minute")
+  };
+}
+
+function renderObservations(obs, timeZone) {
   const obsDateEl = document.getElementById("obsDate");
   if (obsDateEl) {
-    obsDateEl.textContent = new Date().toLocaleDateString("en-CA", {
-      weekday: "short",
-      month: "short",
-      day: "numeric"
-    });
+    const dateOpts = { weekday: "short", month: "short", day: "numeric" };
+    if (timeZone) dateOpts.timeZone = timeZone;
+    obsDateEl.textContent = new Date().toLocaleDateString("en-CA", dateOpts);
   }
   const sunriseEl = document.getElementById("sunriseTime");
   const sunsetEl = document.getElementById("sunsetTime");
@@ -900,34 +897,33 @@ function renderObservations(obs) {
 
   const sunriseDate = obs?.sunrise ? new Date(obs.sunrise) : null;
   const sunsetDate = obs?.sunset ? new Date(obs.sunset) : null;
-  const fmtSunTime = (d) =>
-    d && !Number.isNaN(d.getTime())
-      ? d.toLocaleTimeString("en-CA", {
-          hour: "numeric",
-          minute: "2-digit",
-          hour12: true
-        })
-      : "--:--";
+  const fmtSunTime = (d) => {
+    if (!d || Number.isNaN(d.getTime())) return "--:--";
+    const opts = { hour: "numeric", minute: "2-digit", hour12: true };
+    if (timeZone) opts.timeZone = timeZone;
+    return d.toLocaleTimeString("en-CA", opts);
+  };
 
   sunriseEl.textContent = fmtSunTime(sunriseDate);
   sunsetEl.textContent = fmtSunTime(sunsetDate);
 
   const arcLength = Math.PI * 56;
   if (sunriseDate && sunsetDate && !Number.isNaN(sunriseDate.getTime()) && !Number.isNaN(sunsetDate.getTime())) {
-    const now = new Date();
-    const todaySunrise = new Date(now);
-    todaySunrise.setHours(sunriseDate.getHours(), sunriseDate.getMinutes(), 0, 0);
+    const nowParts = getZonedClockParts(new Date(), timeZone);
+    const riseParts = getZonedClockParts(sunriseDate, timeZone);
+    const setParts = getZonedClockParts(sunsetDate, timeZone);
 
-    const todaySunset = new Date(now);
-    todaySunset.setHours(sunsetDate.getHours(), sunsetDate.getMinutes(), 0, 0);
+    const nowMins = nowParts.hour * 60 + nowParts.minute;
+    const riseMins = riseParts.hour * 60 + riseParts.minute;
+    const setMins = setParts.hour * 60 + setParts.minute;
 
     let progress = 0;
-    if (now >= todaySunset) {
+    if (nowMins >= setMins) {
       progress = 1;
-    } else if (now <= todaySunrise) {
+    } else if (nowMins <= riseMins) {
       progress = 0;
     } else {
-      progress = (now - todaySunrise) / (todaySunset - todaySunrise);
+      progress = (nowMins - riseMins) / (setMins - riseMins);
     }
 
     const theta = Math.PI * (1 - progress);
@@ -937,7 +933,7 @@ function renderObservations(obs) {
     arcProgress.style.strokeDashoffset = (arcLength * (1 - progress)).toFixed(2);
     sunDot.setAttribute("cx", dotX.toFixed(1));
     sunDot.setAttribute("cy", dotY.toFixed(1));
-    sunDot.style.opacity = now >= todaySunset || now <= todaySunrise ? "0.45" : "1";
+    sunDot.style.opacity = nowMins >= setMins || nowMins <= riseMins ? "0.45" : "1";
     sunDot.classList.remove("hidden");
   } else {
     arcProgress.style.strokeDashoffset = arcLength.toFixed(2);
@@ -1017,6 +1013,7 @@ function renderWeather(weather, options = {}) {
   document.getElementById("currentTemp").textContent = fmtTemp(cur.temp);
   document.getElementById("feelsLike").textContent = `Feels ${fmtTemp(cur.feelsLike)}`;
   document.getElementById("weatherDesc").textContent = cur.description;
+
   const observedEl = document.getElementById("observedAt");
   if (observedEl) {
     const obs = formatObservedAt(cur.observedAt, weather.timeZone, cur.tzAbbr, cur.observationStation);
@@ -1036,11 +1033,15 @@ function renderWeather(weather, options = {}) {
       observedEl.classList.add("hidden");
     }
   }
+
   document.getElementById("windSpeed").textContent =
     cur.windSpeed !== null && cur.windSpeed !== undefined
       ? `${Math.round(cur.windSpeed)} km/h${cur.windDirection ? ` ${cur.windDirection}` : ""}`
       : "-- km/h";
-  document.getElementById("humidity").textContent = cur.humidity !== null && cur.humidity !== undefined ? `${Math.round(Number(cur.humidity))}%` : "--%";
+  document.getElementById("humidity").textContent =
+    cur.humidity !== null && cur.humidity !== undefined
+      ? `${Math.round(Number(cur.humidity))}%`
+      : "--%";
   document.getElementById("precipProb").textContent = `${cur.precipProb ?? 0}%`;
 
   const sourceEl = document.getElementById("dataSource");
@@ -1048,20 +1049,20 @@ function renderWeather(weather, options = {}) {
   sourceEl.classList.remove("hidden");
 
   renderAlerts(weather.alerts);
-  renderObservations(weather.observations);
+  renderObservations(weather.observations, weather.timeZone);
 
   const hourlyEl = document.getElementById("hourlyList");
   hourlyEl.replaceChildren();
+  const hourTimeOpts = { hour: "numeric", hour12: true };
+  if (weather.timeZone) hourTimeOpts.timeZone = weather.timeZone;
+
   for (const h of weather.hourly) {
     const item = document.createElement("div");
     item.className = "hour-item";
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted hour-time";
-    timeSpan.textContent = new Date(h.time).toLocaleTimeString("en-US", {
-      hour: "numeric",
-      hour12: true
-   });
+    timeSpan.textContent = new Date(h.time).toLocaleTimeString("en-US", hourTimeOpts);
 
     const iconSpan = document.createElement("span");
     iconSpan.className = "hour-icon";
@@ -1188,10 +1189,11 @@ async function resolveFutureLayerTimes(wmsUrl, candidates) {
   return null;
 }
 
-function addRadarWmsFrame(wmsUrl, layerName, type, timestampMs) {
-  const isoTime = new Date(timestampMs).toISOString().split(".")[0] + "Z";
-  const layer = L.tileLayer.wms(wmsUrl, {
-    layers: layerName,
+function ensureRadarFrameLayer(frame) {
+  if (frame.layer) return frame.layer;
+  const isoTime = frame.time.toISOString().split(".")[0] + "Z";
+  frame.layer = L.tileLayer.wms(frame.wmsUrl, {
+    layers: frame.layerName,
     format: "image/png",
     transparent: true,
     version: "1.3.0",
@@ -1201,13 +1203,24 @@ function addRadarWmsFrame(wmsUrl, layerName, type, timestampMs) {
     zIndex: 10,
     time: isoTime
   }).addTo(map);
+  return frame.layer;
+}
 
-  radarFrames.push({ type, time: new Date(timestampMs), layer });
+function addRadarWmsFrame(wmsUrl, layerName, type, timestampMs) {
+  radarFrames.push({
+    wmsUrl,
+    layerName,
+    type,
+    time: new Date(timestampMs),
+    layer: null
+  });
 }
 
 async function loadRadarTimeline() {
   const token = ++radarLoadToken;
-  radarFrames.forEach(f => map.removeLayer(f.layer));
+  radarFrames.forEach((f) => {
+    if (f.layer) map.removeLayer(f.layer);
+  });
   radarFrames = [];
 
   const ecccHost = ["geo", "weather", "gc", "ca"].join(".");
@@ -1215,25 +1228,22 @@ async function loadRadarTimeline() {
   const { past: pastLayerName, futureCandidates } = getRadarLayerConfig(radarMode, currentIsSnow);
   activePastLayerName = pastLayerName;
 
-  // 1. Past ~2 Hours from Environment Canada
-  try {
-    const pastTimes = await parseGeoMetTimes(wmsUrl, pastLayerName);
-    if (token !== radarLoadToken) return;
-    const recentPast = pastTimes.slice(-20).filter((_, idx) => idx % 2 === 1);
-    recentPast.forEach(t => addRadarWmsFrame(wmsUrl, pastLayerName, "past", t));
-  } catch (e) {
-    console.warn("GeoMet past radar unavailable", e);
-  }
+  // Fetch past and future GetCapabilities in parallel
+  const [pastRes, futureMatch] = await Promise.all([
+    parseGeoMetTimes(wmsUrl, pastLayerName).catch((e) => {
+      console.warn("GeoMet past radar unavailable", e);
+      return [];
+    }),
+    resolveFutureLayerTimes(wmsUrl, futureCandidates)
+  ]);
 
-  // 2. Future ~90 Min Extrapolation (matching layer with dBZ fallback)
-  const futureMatch = await resolveFutureLayerTimes(wmsUrl, futureCandidates);
-  if (token !== radarLoadToken) {
-    radarFrames.forEach(f => map.removeLayer(f.layer));
-    radarFrames = [];
-    return;
-  }
+  if (token !== radarLoadToken) return;
+
+  const recentPast = pastRes.slice(-20).filter((_, idx) => idx % 2 === 1);
+  recentPast.forEach((t) => addRadarWmsFrame(wmsUrl, pastLayerName, "past", t));
+
   if (futureMatch) {
-    futureMatch.times.forEach(t => addRadarWmsFrame(wmsUrl, futureMatch.layerName, "future", t));
+    futureMatch.times.forEach((t) => addRadarWmsFrame(wmsUrl, futureMatch.layerName, "future", t));
   }
 
   const slider = document.getElementById("radarSlider");
@@ -1245,11 +1255,46 @@ async function loadRadarTimeline() {
     return;
   }
 
-  // Start paused on the most recent "now" radar frame instead of 2 hours ago
-  const lastPastIdx = radarFrames.findLastIndex(f => f.type === "past");
+  const lastPastIdx = radarFrames.findLastIndex((f) => f.type === "past");
   currentFrameIdx = lastPastIdx >= 0 ? lastPastIdx : 0;
   showRadarFrame(currentFrameIdx);
   startRadarLoop();
+}
+
+function showRadarFrame(idx) {
+  if (!radarFrames.length) return;
+  currentFrameIdx = idx;
+
+  const activeFrame = radarFrames[idx];
+  ensureRadarFrameLayer(activeFrame);
+
+  // Prefetch next frame smoothly while playing
+  if (isPlaying && radarFrames.length > 1) {
+    const nextFrame = radarFrames[(idx + 1) % radarFrames.length];
+    ensureRadarFrameLayer(nextFrame);
+  }
+
+  radarFrames.forEach((f, i) => {
+    if (f.layer) {
+      f.layer.setOpacity(i === idx ? 0.58 : 0);
+    }
+  });
+
+  document.getElementById("radarSlider").value = idx;
+  document.getElementById("radarTime").textContent = activeFrame.time.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true
+  });
+
+  const badge = document.getElementById("radarBadge");
+  if (activeFrame.type === "past") {
+    badge.textContent = "PAST RADAR";
+    badge.className = "badge past";
+  } else {
+    badge.textContent = "FUTURE FORECAST";
+    badge.className = "badge future";
+  }
 }
 
 function renderRadarLegend(mode) {
@@ -1307,32 +1352,6 @@ function setRadarMode(mode) {
 
   renderRadarLegend(radarMode);
   loadRadarTimeline();
-}
-
-function showRadarFrame(idx) {
-  if (!radarFrames.length) return;
-  currentFrameIdx = idx;
-
-  radarFrames.forEach((f, i) => {
-    f.layer.setOpacity(i === idx ? 0.58 : 0);
-  });
-
-  const frame = radarFrames[idx];
-  document.getElementById("radarSlider").value = idx;
-  document.getElementById("radarTime").textContent = frame.time.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true
-  });
-
-  const badge = document.getElementById("radarBadge");
-  if (frame.type === "past") {
-    badge.textContent = "PAST RADAR";
-    badge.className = "badge past";
-  } else {
-    badge.textContent = "FUTURE FORECAST";
-    badge.className = "badge future";
-  }
 }
 
 function startRadarLoop() {
@@ -1475,13 +1494,19 @@ async function searchCities() {
       const region = [place.admin1, place.country].filter(Boolean).join(", ");
       li.textContent = `${place.name} (${region})`;
       li.onclick = () => {
+        const newLoc = {
+          id: `${place.latitude}_${place.longitude}`,
+          name: place.name,
+          lat: place.latitude,
+          lon: place.longitude
+        };
+        const existing = savedLocations.find((l) => l.id === newLoc.id);
+        if (existing) {
+          document.getElementById("addModal").classList.add("hidden");
+          selectLocation(existing);
+          return;
+        }
         if (savedLocations.length < MAX_SAVED) {
-          const newLoc = {
-            id: `${place.latitude}_${place.longitude}`,
-            name: place.name,
-            lat: place.latitude,
-            lon: place.longitude
-          };
           savedLocations.push(newLoc);
           localStorage.setItem("savedWeatherLocs", JSON.stringify(savedLocations));
           document.getElementById("addModal").classList.add("hidden");

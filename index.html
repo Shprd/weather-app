@@ -170,10 +170,10 @@
     leafletScript.onload = () => {
       const appScript = document.createElement("script");
       appScript.src = "app.js";
+      appScript.onload = () => {
+        if (typeof initApp === "function") initApp();
+      };
       document.body.appendChild(appScript);
-      if (document.readyState !== "loading") {
-        setTimeout(() => document.dispatchEvent(new Event("DOMContentLoaded")), 50);
-      }
     };
     document.body.appendChild(leafletScript);
   </script>
