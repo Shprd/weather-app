@@ -20,6 +20,26 @@ let radarMode = "intensity";
 let currentIsSnow = false;
 let radarLoadToken = 0;
 
+let radarDirty = true;
+let weatherLoadToken = 0;
+
+const STATION_CACHE_KEY = "ecccStationIdCache";
+let stationIdCache = {};
+try {
+  stationIdCache = JSON.parse(localStorage.getItem(STATION_CACHE_KEY)) || {};
+} catch (_) {
+  stationIdCache = {};
+}
+
+function saveStationIdCache(key, id) {
+  if (!id) return;
+  stationIdCache[key] = id;
+  try {
+    localStorage.setItem(STATION_CACHE_KEY, JSON.stringify(stationIdCache));
+  } catch (_) {}
+}
+
+
 const WMO_CODES = {
   0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
   45: "Fog", 48: "Depositing rime fog",
@@ -109,6 +129,7 @@ function detectGPS(options = {}) {
 
 function selectLocation(loc, options = {}) {
   activeLocation = loc;
+  radarDirty = true;
   renderTabs();
   map.setView([loc.lat, loc.lon], 7);
   fetchWeather(loc, options);
@@ -124,14 +145,30 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-let weatherLoadToken = 0;
+const ECCC_PROPS = "properties=name,provinceCode,currentConditions,hourlyForecastGroup,forecastGroup,warnings,riseSet";
 
 async function fetchNearestEcccStation(lat, lon) {
   const base = makeUrl(["api", "weather", "gc", "ca"], "collections/citypageweather-realtime/items");
+  const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)}`;
 
-  for (const deg of [0.6, ECCC_BBOX_DEG]) {
+  // 1. Fast path: direct single-station lookup from saved station ID + trimmed properties
+  const cachedId = stationIdCache[cacheKey];
+  if (cachedId) {
+    try {
+      const directRes = await fetch(`${base}/${encodeURIComponent(cachedId)}?f=json&${ECCC_PROPS}`);
+      if (directRes.ok) {
+        const item = await directRes.json();
+        if (item?.properties?.currentConditions) return item;
+      }
+    } catch (_) {
+      delete stationIdCache[cacheKey];
+    }
+  }
+
+  // 2. Tight-to-wide bbox fallback for new locations
+  for (const [deg, limit] of [[0.25, 5], [0.6, 12], [ECCC_BBOX_DEG, 25]]) {
     const bbox = `${lon - deg},${lat - deg},${lon + deg},${lat + deg}`;
-    const url = `${base}?f=json&bbox=${bbox}&limit=20`;
+    const url = `${base}?f=json&bbox=${bbox}&limit=${limit}&${ECCC_PROPS}`;
 
     const res = await fetch(url);
     if (!res.ok) throw new Error(`ECCC HTTP ${res.status}`);
@@ -152,7 +189,10 @@ async function fetchNearestEcccStation(lat, lon) {
       }
     }
 
-    if (nearest) return nearest;
+    if (nearest) {
+      if (nearest.id) saveStationIdCache(cacheKey, nearest.id);
+      return nearest;
+    }
   }
 
   return null;
@@ -637,74 +677,108 @@ async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisib
   };
 }
 
+const weatherCache = new Map();
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
 async function fetchWeather(loc, options = {}) {
   const token = ++weatherLoadToken;
   document.getElementById("cityName").textContent = loc.name;
 
+  const cacheKey = `${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`;
+  const cached = weatherCache.get(cacheKey);
+  const ageMs = cached ? Date.now() - cached.ts : Infinity;
+
+  // Instant switch between saved city tabs within the current session (< 10 min)
+  if (cached && ageMs < CACHE_TTL_MS && !options.forceRadar) {
+    renderWeather(cached.data, options);
+    if (ageMs < CACHE_TTL_MS / 2) return;
+  }
+
+  const ecccPromise = fetchNearestEcccStation(loc.lat, loc.lon);
+  const omFullBase = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
+  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
+  const omPromise = fetch(`${omFullBase}?${omFullParams}`).then((r) => {
+    if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
+    return r.json();
+  });
+
+  // Render Open-Meteo in ~0.4s if Environment Canada takes > 1.5s, then upgrade when ECCC arrives
+  let ecccSettled = false;
+  let omNormalized = null;
+
+  const slowTimer = !cached
+    ? setTimeout(() => {
+        if (!ecccSettled && omNormalized && token === weatherLoadToken) {
+          renderWeather(omNormalized, options);
+        }
+      }, 1500)
+    : null;
+
+  omPromise
+    .then((data) => {
+      if (token !== weatherLoadToken) return;
+      omNormalized = normalizeOpenMeteoWeather(data);
+      if (ecccSettled && !weatherCache.has(cacheKey)) {
+        weatherCache.set(cacheKey, { ts: Date.now(), data: omNormalized });
+        renderWeather(omNormalized, options);
+      }
+    })
+    .catch(() => {});
+
   try {
-    const eccc = await fetchNearestEcccStation(loc.lat, loc.lon);
+    const eccc = await ecccPromise;
+    ecccSettled = true;
+    if (slowTimer) clearTimeout(slowTimer);
     if (token !== weatherLoadToken) return;
 
     if (eccc) {
       const weather = normalizeEcccWeather(eccc);
-      const needHumidity = weather.current.humidity === null || weather.current.humidity === undefined;
-      const needVisibility = weather.observations.visibility === null || weather.observations.visibility === undefined;
-      const needPressureTrend = !weather.observations.pressureTendency;
-      const needUvIndex = weather.observations.uvIndex === null || weather.observations.uvIndex === undefined;
 
-      if (needHumidity || needVisibility || needPressureTrend || needUvIndex) {
-        try {
-          const fallback = await fetchOpenMeteoFallbackMetrics(loc.lat, loc.lon, {
-            needHumidity,
-            needVisibility,
-            needPressureTrend,
-            needUvIndex
-          });
-          if (token !== weatherLoadToken) return;
-
-          if (fallback.timeZone) {
-            weather.timeZone = fallback.timeZone;
-          }
-          if (needHumidity && fallback.humidity !== null) {
-            weather.current.humidity = fallback.humidity;
-          }
-          if (needVisibility && fallback.visibilityKm !== null) {
-            weather.observations.visibility = fallback.visibilityKm;
-          }
-          if (needPressureTrend && fallback.pressureTendency) {
-            weather.observations.pressureTendency = fallback.pressureTendency;
-          }
-          if (needUvIndex && fallback.uvIndex !== null && fallback.uvIndex !== undefined) {
-            weather.observations.uvIndex = fallback.uvIndex;
-          }
-        } catch (fbErr) {
-          console.warn("Open-Meteo metrics fallback failed", fbErr);
+      try {
+        const omData = await omPromise;
+        if (token !== weatherLoadToken) return;
+        const omWeather = omNormalized || normalizeOpenMeteoWeather(omData);
+        if (omWeather.timeZone) weather.timeZone = omWeather.timeZone;
+        if ((weather.current.humidity === null || weather.current.humidity === undefined) && omWeather.current.humidity !== null) {
+          weather.current.humidity = omWeather.current.humidity;
         }
-      }
+        if ((weather.observations.visibility === null || weather.observations.visibility === undefined) && omWeather.observations.visibility !== null) {
+          weather.observations.visibility = omWeather.observations.visibility;
+        }
+        if (!weather.observations.pressureTendency && omWeather.observations.pressureTendency) {
+          weather.observations.pressureTendency = omWeather.observations.pressureTendency;
+        }
+        if ((weather.observations.uvIndex === null || weather.observations.uvIndex === undefined) && omWeather.observations.uvIndex !== null) {
+          weather.observations.uvIndex = omWeather.observations.uvIndex;
+        }
+      } catch (_) {}
+
+      weatherCache.set(cacheKey, { ts: Date.now(), data: weather });
       renderWeather(weather, options);
       return;
     }
   } catch (err) {
+    ecccSettled = true;
+    if (slowTimer) clearTimeout(slowTimer);
     if (token !== weatherLoadToken) return;
-    console.warn("Environment Canada GeoMet unavailable, falling back to Open-Meteo", err);
+    console.warn("Environment Canada GeoMet unavailable, using Open-Meteo", err);
   }
 
-  const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const params = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
-
   try {
-    const res = await fetch(`${base}?${params}`);
-    if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
-    const data = await res.json();
+    const omData = await omPromise;
     if (token !== weatherLoadToken) return;
-    renderWeather(normalizeOpenMeteoWeather(data), options);
+    const weather = omNormalized || normalizeOpenMeteoWeather(omData);
+    weatherCache.set(cacheKey, { ts: Date.now(), data: weather });
+    renderWeather(weather, options);
   } catch (err) {
     if (token !== weatherLoadToken) return;
-    renderAlerts([]);
-    document.getElementById("weatherDesc").textContent = "Failed to load weather";
-    const observedEl = document.getElementById("observedAt");
-    if (observedEl) observedEl.textContent = "";
-    document.getElementById("dataSource").classList.add("hidden");
+    if (!cached) {
+      renderAlerts([]);
+      document.getElementById("weatherDesc").textContent = "Failed to load weather";
+      const observedEl = document.getElementById("observedAt");
+      if (observedEl) observedEl.textContent = "";
+      document.getElementById("dataSource").classList.add("hidden");
+    }
   }
 }
 
@@ -928,8 +1002,13 @@ function renderWeather(weather, options = {}) {
   currentIsSnow = Boolean(cur.isSnow);
   const desiredPastLayer = getRadarLayerConfig(radarMode, currentIsSnow).past;
 
-  if (options.forceRadar || desiredPastLayer !== activePastLayerName) {
-    loadRadarTimeline();
+  if (options.forceRadar || desiredPastLayer !== activePastLayerName || radarDirty) {
+    radarDirty = true;
+    const isRadarVisible = !document.getElementById("radarView").classList.contains("hidden");
+    if (isRadarVisible) {
+      radarDirty = false;
+      loadRadarTimeline();
+    }
   }
 
   const fmtTemp = (v) => (v !== null && v !== undefined ? `${Math.round(v)}°` : "--°");
@@ -1325,6 +1404,10 @@ function switchView(viewName) {
   
   if (isRadar && map) {
     map.invalidateSize();
+    if (radarDirty) {
+      radarDirty = false;
+      loadRadarTimeline();
+    }
   }
 }
 
