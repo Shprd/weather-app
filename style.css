@@ -500,6 +500,10 @@ body {
   z-index: 1;
 }
 
+#radarMap .leaflet-overlay-pane img {
+  filter: blur(1.8px) saturate(1.15);
+}
+
 .radar-legend {
   margin-top: 10px;
   padding: 7px 10px;
