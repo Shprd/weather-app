@@ -30,6 +30,7 @@
             <h1 id="cityName">Locating...</h1>
             <p id="weatherDesc" class="muted">--</p>
             <span id="dataSource" class="source-badge hidden"></span>
+            <p id="observedAt" class="muted observed-at"></p>
           </div>
           <div class="temp-block">
             <div class="temp-row">
@@ -106,8 +107,8 @@
         <h2>Radar (Past & Future)</h2>
         <div class="radar-header-right">
           <div class="radar-mode-toggle" role="group" aria-label="Radar layer mode">
-            <button id="radarModeIntensity" class="radar-mode-btn active" type="button" data-mode="intensity" aria-pressed="true">Intensity</button>
-            <button id="radarModeType" class="radar-mode-btn" type="button" data-mode="type" aria-pressed="false">Precip Type</button>
+            <button id="radarModeIntensity" class="radar-mode-btn active" type="button" aria-pressed="true">Intensity</button>
+            <button id="radarModeType" class="radar-mode-btn" type="button" aria-pressed="false">Precip Type</button>
           </div>
           <span id="radarBadge" class="badge past">PAST</span>
         </div>

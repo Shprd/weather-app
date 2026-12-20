@@ -1,5 +1,5 @@
 const MAX_SAVED = 3;
-const FALLBACK_LOC = { id: "gps", name: "My Location (Simcoe)", lat: 42.8334, lon: -80.3000, isGps: true };
+const FALLBACK_LOC = { id: "gps", name: "My Location (Waterloo)", lat: 43.4608, lon: -80.3786 };
 const cachedGps = JSON.parse(localStorage.getItem("lastKnownGps"));
 const ECCC_BBOX_DEG = 1.5;
 const ECCC_MAX_STATION_KM = 150;
@@ -8,10 +8,9 @@ const AUTO_REFRESH_MS = 10 * 60 * 1000;
 let savedLocations = JSON.parse(localStorage.getItem("savedWeatherLocs")) || [];
 let gpsLocation = cachedGps || { ...FALLBACK_LOC };
 let activeLocation = gpsLocation;
-let activeView = "forecast";
 let lastFetchTime = 0;
 
-let map, radarLayers = [];
+let map;
 let radarFrames = [];
 let currentFrameIdx = 0;
 let isPlaying = false;
@@ -65,26 +64,41 @@ function initMap() {
   }).addTo(map);
 }
 
-function detectGPS() {
+function detectGPS(options = {}) {
   // Show cached GPS (or fallback) immediately so the screen isn't blank while GPS locks
-  selectLocation(gpsLocation);
+  selectLocation(gpsLocation, options);
 
   if (!navigator.geolocation) return;
 
   navigator.geolocation.getCurrentPosition(
     (pos) => {
+      const movedKm = haversineKm(
+        gpsLocation.lat,
+        gpsLocation.lon,
+        pos.coords.latitude,
+        pos.coords.longitude
+      );
+      const hadFallbackLabel = gpsLocation.name !== "My Location";
+
       gpsLocation = {
         id: "gps",
         name: "My Location",
         lat: pos.coords.latitude,
-        lon: pos.coords.longitude,
-        isGps: true
+        lon: pos.coords.longitude
       };
       localStorage.setItem("lastKnownGps", JSON.stringify(gpsLocation));
-      renderTabs();
+
       if (activeLocation.id === "gps") {
-        selectLocation(gpsLocation);
+        activeLocation = gpsLocation;
+        if (movedKm > 1 || options.forceRadar) {
+          selectLocation(gpsLocation, options);
+          return;
+        }
+        if (hadFallbackLabel) {
+          document.getElementById("cityName").textContent = gpsLocation.name;
+        }
       }
+      renderTabs();
     },
     () => {
       // Keep cached GPS or fallback silently if GPS times out
@@ -110,31 +124,38 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+let weatherLoadToken = 0;
+
 async function fetchNearestEcccStation(lat, lon) {
   const base = makeUrl(["api", "weather", "gc", "ca"], "collections/citypageweather-realtime/items");
-  const bbox = `${lon - ECCC_BBOX_DEG},${lat - ECCC_BBOX_DEG},${lon + ECCC_BBOX_DEG},${lat + ECCC_BBOX_DEG}`;
-  const url = `${base}?f=json&bbox=${bbox}&limit=100`;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`ECCC HTTP ${res.status}`);
-  const data = await res.json();
-  const features = Array.isArray(data.features) ? data.features : [];
+  for (const deg of [0.6, ECCC_BBOX_DEG]) {
+    const bbox = `${lon - deg},${lat - deg},${lon + deg},${lat + deg}`;
+    const url = `${base}?f=json&bbox=${bbox}&limit=20`;
 
-  let nearest = null;
-  let minDist = Infinity;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`ECCC HTTP ${res.status}`);
+    const data = await res.json();
+    const features = Array.isArray(data.features) ? data.features : [];
 
-  for (const feature of features) {
-    const coords = feature.geometry?.coordinates;
-    if (!Array.isArray(coords) || coords.length < 2 || !feature.properties?.currentConditions) continue;
-    const [fLon, fLat] = coords;
-    const dist = haversineKm(lat, lon, fLat, fLon);
-    if (dist <= ECCC_MAX_STATION_KM && dist < minDist) {
-      minDist = dist;
-      nearest = feature;
+    let nearest = null;
+    let minDist = Infinity;
+
+    for (const feature of features) {
+      const coords = feature.geometry?.coordinates;
+      if (!Array.isArray(coords) || coords.length < 2 || !feature.properties?.currentConditions) continue;
+      const [fLon, fLat] = coords;
+      const dist = haversineKm(lat, lon, fLat, fLon);
+      if (dist <= ECCC_MAX_STATION_KM && dist < minDist) {
+        minDist = dist;
+        nearest = feature;
+      }
     }
+
+    if (nearest) return nearest;
   }
 
-  return nearest ? { feature: nearest, distanceKm: minDist } : null;
+  return null;
 }
 
 function extractEcccPop(forecast) {
@@ -275,6 +296,64 @@ function isHourlySnow(icon, conditionText, temp) {
   return temp !== null && temp !== undefined && temp <= 0;
 }
 
+function formatObservedAt(timestamp, timeZone, tzAbbr, stationName) {
+  if (!timestamp) return null;
+
+  const line1 = stationName ? `Observed at: ${stationName}` : "Observed at:";
+
+  // Open-Meteo returns local wall-clock ISO strings without 'Z' (e.g., "2026-12-20T11:00")
+  if (!timestamp.endsWith("Z") && !timestamp.includes("+")) {
+    const [datePart, timePart] = timestamp.split("T");
+    if (!datePart || !timePart) return null;
+    const [year, month, day] = datePart.split("-").map(Number);
+    const [hour, minute] = timePart.split(":").map(Number);
+    const localDate = new Date(year, month - 1, day, hour, minute);
+
+    const timeStr = localDate.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true
+    }).toLowerCase();
+    const weekday = localDate.toLocaleDateString("en-CA", { weekday: "long" });
+    const monthName = localDate.toLocaleDateString("en-CA", { month: "long" });
+    const tzName = timeZone
+      ? new Intl.DateTimeFormat("en-CA", { timeZone, timeZoneName: "short" })
+          .formatToParts(new Date())
+          .find((p) => p.type === "timeZoneName")?.value || tzAbbr
+      : tzAbbr;
+    const line2 = `${timeStr}${tzName ? ` ${tzName}` : ""} ${weekday} ${day} ${monthName} ${year}`;
+    return { line1, line2 };
+  }
+
+  // Environment Canada returns UTC ISO strings ending in 'Z'
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const partsOpts = {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZoneName: "short",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  };
+  if (timeZone) {
+    partsOpts.timeZone = timeZone;
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", partsOpts).formatToParts(date);
+  const get = (type) => parts.find((p) => p.type === type)?.value || "";
+
+  const dayPeriod = get("dayPeriod").replace(/\./g, "").toLowerCase();
+  const timeStr = `${get("hour")}:${get("minute")} ${dayPeriod}`.trim();
+  const tz = get("timeZoneName");
+  const line2 = `${timeStr}${tz ? ` ${tz}` : ""} ${get("weekday")} ${get("day")} ${get("month")} ${get("year")}`;
+
+  return { line1, line2 };
+}
+
 function normalizeEcccWeather(feature) {
   const props = feature.properties || {};
   const cur = props.currentConditions || {};
@@ -292,6 +371,20 @@ function normalizeEcccWeather(feature) {
   const windDirection = readEcccValue(cur.wind?.direction) ?? readEcccValue(hourlyRaw[0]?.wind?.direction);
   const humidity = readEcccNumber(cur.relativeHumidity);
   const precipProb = readEcccValue(hourlyRaw[0]?.lop) ?? 0;
+  const observedAt = readEcccValue(cur.timestamp) || readEcccValue(hourlyRaw[0]?.timestamp) || null;
+  const rawStation =
+    readEcccValue(cur.station) ||
+    props.name?.en ||
+    "Environment Canada";
+  const provRaw =
+    readEcccValue(cur.station?.province) ||
+    readEcccValue(props.provinceCode) ||
+    (typeof feature.id === "string" ? feature.id.split("-")[0] : "");
+  const provCode = /^[a-z]{2}$/i.test(provRaw.trim()) ? provRaw.trim().toUpperCase() : "";
+  const observationStation =
+    provCode && !new RegExp(`\\b${provCode}$`, "i").test(rawStation.trim())
+      ? `${rawStation.trim()} ${provCode}`
+      : rawStation.trim();
   const isSnow =
     (temp !== null && temp <= 0) ||
     /snow|flurries|blizzard|ice|freezing|pellets/i.test(description);
@@ -362,7 +455,7 @@ function normalizeEcccWeather(feature) {
     type: (w.type?.en || "statement").toLowerCase(),
     description: w.description?.en || "Weather Alert",
     text: readEcccValue(w.text) || readEcccValue(w.summary) || readEcccValue(w.message) || null,
-    url: w.url?.en || "https://weather.gc.ca/warnings/index_e.html",
+    url: w.url?.en || "https://weather.gc.ca",
     eventIssue: w.eventIssue?.en || null,
     expiryTime: w.expiryTime?.en || null
   }));
@@ -377,7 +470,20 @@ function normalizeEcccWeather(feature) {
   return {
     source: "eccc",
     stationName: props.name?.en || "Environment Canada",
-    current: { temp, feelsLike, description, icon, windSpeed, windDirection, humidity, precipProb, isSnow },
+    timeZone: null,
+    current: {
+      temp,
+      feelsLike,
+      description,
+      icon,
+      windSpeed,
+      windDirection,
+      humidity,
+      precipProb,
+      isSnow,
+      observedAt,
+      observationStation
+    },
     observations: { sunrise, sunset, pressure, pressureTendency, visibility },
     hourly,
     daily: daily.slice(0, 7),
@@ -460,6 +566,7 @@ function normalizeOpenMeteoWeather(data) {
   return {
     source: "open-meteo",
     stationName: null,
+    timeZone: data.timezone || null,
     current: {
       temp: cur.temperature_2m,
       feelsLike: cur.apparent_temperature,
@@ -469,7 +576,10 @@ function normalizeOpenMeteoWeather(data) {
       windDirection: null,
       humidity: cur.relative_humidity_2m,
       precipProb: cur.precipitation_probability ?? 0,
-      isSnow
+      isSnow,
+      observedAt: cur.time || null,
+      tzAbbr: data.timezone_abbreviation || null,
+      observationStation: "Open-Meteo"
     },
     observations: {
       sunrise: data.daily?.sunrise?.[0] || null,
@@ -503,9 +613,9 @@ async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisib
   if (!fields.length) return {};
 
   const base = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  let url = `${base}?latitude=${lat}&longitude=${lon}&current=${fields.join(",")}`;
+  let url = `${base}?latitude=${lat}&longitude=${lon}&current=${fields.join(",")}&timezone=auto`;
   if (needPressureTrend) {
-    url += "&hourly=pressure_msl&timezone=auto&past_hours=6&forecast_days=1";
+    url += "&hourly=pressure_msl&past_hours=6&forecast_days=1";
   }
 
   const res = await fetch(url);
@@ -513,6 +623,7 @@ async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisib
   const data = await res.json();
   const cur = data?.current || {};
   return {
+    timeZone: data.timezone || null,
     humidity: typeof cur.relative_humidity_2m === "number" && Number.isFinite(cur.relative_humidity_2m)
       ? cur.relative_humidity_2m
       : null,
@@ -527,12 +638,15 @@ async function fetchOpenMeteoFallbackMetrics(lat, lon, { needHumidity, needVisib
 }
 
 async function fetchWeather(loc, options = {}) {
+  const token = ++weatherLoadToken;
   document.getElementById("cityName").textContent = loc.name;
 
   try {
     const eccc = await fetchNearestEcccStation(loc.lat, loc.lon);
+    if (token !== weatherLoadToken) return;
+
     if (eccc) {
-      const weather = normalizeEcccWeather(eccc.feature);
+      const weather = normalizeEcccWeather(eccc);
       const needHumidity = weather.current.humidity === null || weather.current.humidity === undefined;
       const needVisibility = weather.observations.visibility === null || weather.observations.visibility === undefined;
       const needPressureTrend = !weather.observations.pressureTendency;
@@ -546,6 +660,11 @@ async function fetchWeather(loc, options = {}) {
             needPressureTrend,
             needUvIndex
           });
+          if (token !== weatherLoadToken) return;
+
+          if (fallback.timeZone) {
+            weather.timeZone = fallback.timeZone;
+          }
           if (needHumidity && fallback.humidity !== null) {
             weather.current.humidity = fallback.humidity;
           }
@@ -566,6 +685,7 @@ async function fetchWeather(loc, options = {}) {
       return;
     }
   } catch (err) {
+    if (token !== weatherLoadToken) return;
     console.warn("Environment Canada GeoMet unavailable, falling back to Open-Meteo", err);
   }
 
@@ -576,10 +696,14 @@ async function fetchWeather(loc, options = {}) {
     const res = await fetch(`${base}?${params}`);
     if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
     const data = await res.json();
+    if (token !== weatherLoadToken) return;
     renderWeather(normalizeOpenMeteoWeather(data), options);
   } catch (err) {
+    if (token !== weatherLoadToken) return;
     renderAlerts([]);
     document.getElementById("weatherDesc").textContent = "Failed to load weather";
+    const observedEl = document.getElementById("observedAt");
+    if (observedEl) observedEl.textContent = "";
     document.getElementById("dataSource").classList.add("hidden");
   }
 }
@@ -814,6 +938,25 @@ function renderWeather(weather, options = {}) {
   document.getElementById("currentTemp").textContent = fmtTemp(cur.temp);
   document.getElementById("feelsLike").textContent = `Feels ${fmtTemp(cur.feelsLike)}`;
   document.getElementById("weatherDesc").textContent = cur.description;
+  const observedEl = document.getElementById("observedAt");
+  if (observedEl) {
+    const obs = formatObservedAt(cur.observedAt, weather.timeZone, cur.tzAbbr, cur.observationStation);
+    observedEl.replaceChildren();
+    if (obs) {
+      const line1El = document.createElement("span");
+      line1El.className = "observed-line";
+      line1El.textContent = obs.line1;
+
+      const line2El = document.createElement("span");
+      line2El.className = "observed-line";
+      line2El.textContent = obs.line2;
+
+      observedEl.append(line1El, line2El);
+      observedEl.classList.remove("hidden");
+    } else {
+      observedEl.classList.add("hidden");
+    }
+  }
   document.getElementById("windSpeed").textContent =
     cur.windSpeed !== null && cur.windSpeed !== undefined
       ? `${Math.round(cur.windSpeed)} km/h${cur.windDirection ? ` ${cur.windDirection}` : ""}`
@@ -1166,7 +1309,6 @@ function removeSavedLocation(index) {
 }
 
 function switchView(viewName) {
-  activeView = viewName;
   const isRadar = viewName === "radar";
 
   document.getElementById("forecastView").classList.toggle("hidden", isRadar);

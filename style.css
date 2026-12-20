@@ -5,7 +5,6 @@
   --text: #f8fafc;
   --muted: #94a3b8;
   --accent: #38bdf8;
-  --future: #a855f7;
 }
 
 * {
@@ -26,7 +25,7 @@ body {
 .app-container {
   width: 100%;
   max-width: 480px;
-  padding: 12px 12px 84px 12px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -748,10 +747,6 @@ body {
   padding: 16px;
 }
 
-.modal.hidden {
-  display: none;
-}
-
 .modal-content {
   background: var(--card);
   border: 1px solid var(--card-border);
@@ -865,4 +860,15 @@ body {
 
 #radarMap .leaflet-tile-pane .leaflet-layer:not(:first-child) {
   filter: blur(1.8px) saturate(1.15);
+}
+
+.observed-at {
+  font-size: 0.76rem;
+  line-height: 1.35;
+  margin-top: 6px;
+  opacity: 0.85;
+}
+
+.observed-line {
+  display: block;
 }
