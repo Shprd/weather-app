@@ -15,8 +15,6 @@ let radarFrames = [];
 let currentFrameIdx = 0;
 let isPlaying = false;
 let radarTimer = null;
-let radarMode = "intensity";
-let currentIsSnow = false;
 let radarLoadToken = 0;
 
 let radarDirty = true;
@@ -992,7 +990,6 @@ function renderObservations(obs, timeZone) {
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
   const cur = weather.current;
-  currentIsSnow = Boolean(cur.isSnow);
 
   if (options.forceRadar || radarDirty) {
     radarDirty = true;
@@ -1133,141 +1130,6 @@ function renderWeather(weather, options = {}) {
   }
 }
 
-async function parseGeoMetTimes(wmsUrl, layerName) {
-  const capUrl = `${wmsUrl}?service=WMS&version=1.3.0&request=GetCapabilities&layer=${encodeURIComponent(layerName)}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
-
-  try {
-    const res = await fetch(capUrl, { signal: controller.signal });
-    if (!res.ok) return [];
-    const text = await res.text();
-    const xml = new DOMParser().parseFromString(text, "text/xml");
-    if (xml.querySelector("ServiceException")) return [];
-
-    // Match Dimension or Extent with name="time" regardless of XML namespace
-    const dims = Array.from(xml.querySelectorAll("Dimension, Extent"));
-    const dimEl = dims.find((el) => (el.getAttribute("name") || "").toLowerCase() === "time");
-    if (!dimEl || !dimEl.textContent) return [];
-
-    const raw = dimEl.textContent.trim();
-    if (raw.includes(",") && !raw.includes("/")) {
-      return raw
-        .split(",")
-        .map((s) => Date.parse(s.trim()))
-        .filter((ms) => !Number.isNaN(ms))
-        .sort((a, b) => a - b);
-    }
-
-    const [startStr, endStr, stepStr = ""] = raw.split("/");
-    const startMs = Date.parse(startStr);
-    const endMs = Date.parse(endStr);
-    if (Number.isNaN(startMs) || Number.isNaN(endMs)) return [];
-    const stepMins = parseInt(stepStr.replace(/\D/g, ""), 10) || 6;
-
-    const times = [];
-    for (let t = startMs; t <= endMs; t += stepMins * 60000) {
-      times.push(t);
-    }
-    return times;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function buildFallbackRadarTimes() {
-  // Offset by 12 minutes so the latest past timestamp is guaranteed to be published on GeoMet
-  const stepMs = 6 * 60000;
-  const latestPastMs = Math.floor((Date.now() - 2 * stepMs) / stepMs) * stepMs;
-  const past = [];
-  for (let i = 5; i >= 0; i--) {
-    past.push(latestPastMs - i * (3 * stepMs)); // every 18 min (~1.5 hrs past)
-  }
-  const future = [];
-  for (let i = 1; i <= 4; i++) {
-    future.push(latestPastMs + i * (10 * 60000)); // every 10 min (+40 min future)
-  }
-  return { past, future };
-}
-
-function getRadarLayerConfig(mode, isSnow) {
-  if (mode === "type") {
-    return {
-      past: "Radar_1km_SfcPrecipType",
-      futureCandidates: ["Radar_1km_SfcPrecipType-Extrapolation", "Radar_1km_dBZ-Extrapolation"]
-    };
-  }
-  return {
-    past: isSnow ? "RADAR_1KM_RSNO" : "RADAR_1KM_RRAI",
-    futureCandidates: [
-      isSnow ? "Radar_1km_SnowPrecipRate-Extrapolation" : "Radar_1km_RainPrecipRate-Extrapolation",
-      "Radar_1km_dBZ-Extrapolation"
-    ]
-  };
-}
-
-async function resolveFutureLayerTimes(wmsUrl, candidates) {
-  for (const layerName of candidates) {
-    try {
-      const times = await parseGeoMetTimes(wmsUrl, layerName);
-      if (times.length) return { layerName, times };
-    } catch (e) {
-      console.warn(`GeoMet GetCapabilities failed for ${layerName}`, e);
-    }
-  }
-  return null;
-}
-
-function addRadarWmsFrame(wmsUrl, layerName, type, timestampMs) {
-  const isoTime = new Date(timestampMs).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const layer = L.tileLayer.wms(wmsUrl, {
-    layers: layerName,
-    format: "image/png",
-    transparent: true,
-    version: "1.3.0",
-    crs: L.CRS.EPSG3857,
-    detectRetina: false,
-    updateWhenIdle: true,
-    opacity: 0,
-    zIndex: 10,
-    time: isoTime
-  });
-
-  // Retry failed tiles up to 2 times with backoff so GeoMet never leaves blank squares
-  layer.on("tileerror", (e) => {
-    const img = e.tile;
-    if (!img) return;
-    const retries = Number(img.dataset.retries || 0);
-    if (retries >= 2) return;
-    img.dataset.retries = String(retries + 1);
-    const baseSrc = img.dataset.baseSrc || img.src.split("&_retry=")[0];
-    img.dataset.baseSrc = baseSrc;
-    setTimeout(() => {
-      img.src = `${baseSrc}&_retry=${retries + 1}`;
-    }, (retries + 1) * 1500 + Math.random() * 500);
-  });
-
-  radarFrames.push({ type, time: new Date(timestampMs), layer, added: false });
-}
-
-function attachFrameLayer(frame, onLoaded) {
-  if (frame.added) {
-    if (onLoaded) onLoaded();
-    return;
-  }
-  frame.added = true;
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    clearTimeout(fallbackTimer);
-    if (onLoaded) onLoaded();
-  };
-  frame.layer.once("load", finish);
-  const fallbackTimer = setTimeout(finish, 3500);
-  frame.layer.addTo(map);
-}
-
 async function loadRadarTimeline() {
   const token = ++radarLoadToken;
   radarFrames.forEach((f) => {
@@ -1318,7 +1180,6 @@ async function loadRadarTimeline() {
     console.warn("Radar timeline unavailable", err);
   }
 }
-
 
 function showRadarFrame(idx) {
   if (!radarFrames.length) return;
@@ -1444,7 +1305,7 @@ function setupUIEvents() {
   document.getElementById("navForecastBtn").onclick = () => switchView("forecast");
   document.getElementById("navRadarBtn").onclick = () => switchView("radar");
 
-  renderRadarLegend(radarMode);
+  renderRadarLegend();
 
   document.getElementById("playPauseBtn").onclick = () => {
     isPlaying = !isPlaying;
