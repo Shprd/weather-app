@@ -66,6 +66,16 @@
           <div class="obs-tile obs-sun">
             <div class="sun-arc-wrap">
               <svg class="sun-arc" viewBox="0 0 160 70" aria-hidden="true">
+                <defs>
+                  <linearGradient id="sunFillGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.32" />
+                    <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.02" />
+                  </linearGradient>
+                  <clipPath id="sunFillClip">
+                    <rect id="sunFillRect" x="24" y="0" width="0" height="62" />
+                  </clipPath>
+                </defs>
+                <path d="M 24 62 A 56 56 0 0 1 136 62 Z" fill="url(#sunFillGrad)" clip-path="url(#sunFillClip)" />
                 <line x1="16" y1="62" x2="144" y2="62" class="sun-horizon" />
                 <path d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-track" />
                 <path id="sunArcProgress" d="M 24 62 A 56 56 0 0 1 136 62" class="sun-arc-progress" />

@@ -889,6 +889,7 @@ function renderObservations(obs, timeZone) {
   const sunsetEl = document.getElementById("sunsetTime");
   const arcProgress = document.getElementById("sunArcProgress");
   const sunDot = document.getElementById("sunDot");
+  const sunFillRect = document.getElementById("sunFillRect");
 
   const sunriseDate = obs?.sunrise ? new Date(obs.sunrise) : null;
   const sunsetDate = obs?.sunset ? new Date(obs.sunset) : null;
@@ -928,10 +929,12 @@ function renderObservations(obs, timeZone) {
     arcProgress.style.strokeDashoffset = (arcLength * (1 - progress)).toFixed(2);
     sunDot.setAttribute("cx", dotX.toFixed(1));
     sunDot.setAttribute("cy", dotY.toFixed(1));
+    if (sunFillRect) sunFillRect.setAttribute("width", Math.max(0, dotX - 24).toFixed(1));
     sunDot.style.opacity = nowMins >= setMins || nowMins <= riseMins ? "0.45" : "1";
     sunDot.classList.remove("hidden");
   } else {
     arcProgress.style.strokeDashoffset = arcLength.toFixed(2);
+    if (sunFillRect) sunFillRect.setAttribute("width", "0");
     sunDot.classList.add("hidden");
   }
 

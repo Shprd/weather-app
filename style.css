@@ -279,30 +279,37 @@ body {
 }
 
 .obs-sun {
-  grid-column: span 2;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 4px;
 }
 
 .obs-moon {
-  grid-column: span 2;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
 }
 
 .moon-info {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 2px;
 }
 
+.moon-info strong {
+  font-size: 0.85rem;
+}
+
 .moon-info .muted {
-  font-size: 0.78rem;
+  font-size: 0.72rem;
 }
 
 .moon-emoji {
-  font-size: 2rem;
+  font-size: 1.75rem;
   line-height: 1;
+  margin-top: 2px;
 }
 
 .sun-arc-wrap {
@@ -312,8 +319,8 @@ body {
 
 .sun-arc {
   width: 100%;
-  max-width: 220px;
-  height: 70px;
+  max-width: 150px;
+  height: 52px;
   overflow: visible;
 }
 
@@ -347,7 +354,8 @@ body {
 .sun-times {
   display: flex;
   justify-content: space-between;
-  font-size: 0.85rem;
+  gap: 4px;
+  font-size: 0.78rem;
 }
 
 .sun-times div {
