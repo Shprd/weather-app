@@ -975,15 +975,27 @@ function renderObservations(obs, timeZone) {
 
   const uvEl = document.getElementById("uvIndex");
   if (uvEl) {
+    uvEl.className = "uv-value";
     const uvVal = obs?.uvIndex;
     if (uvVal !== null && uvVal !== undefined && !Number.isNaN(Number(uvVal))) {
       const rounded = Math.round(Number(uvVal));
       let risk = "Low";
-      if (rounded >= 11) risk = "Extreme";
-      else if (rounded >= 8) risk = "Very High";
-      else if (rounded >= 6) risk = "High";
-      else if (rounded >= 3) risk = "Moderate";
+      let cls = "uv-low";
+      if (rounded >= 11) {
+        risk = "Extreme";
+        cls = "uv-extreme";
+      } else if (rounded >= 8) {
+        risk = "Very High";
+        cls = "uv-very-high";
+      } else if (rounded >= 6) {
+        risk = "High";
+        cls = "uv-high";
+      } else if (rounded >= 3) {
+        risk = "Moderate";
+        cls = "uv-moderate";
+      }
       uvEl.textContent = `${rounded} (${risk})`;
+      uvEl.classList.add(cls);
     } else {
       uvEl.textContent = "--";
     }
