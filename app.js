@@ -442,6 +442,35 @@ function formatObservedAt(timestamp, timeZone, tzAbbr, stationName) {
 
   return { line1, line2 };
 }
+async function fetchFullEcccAlertTexts(lat, lon) {
+  try {
+    const base = makeUrl(["api", "weather", "gc", "ca"], "collections/weather-alerts/items");
+    const d = 0.05;
+    const url = `${base}?f=json&bbox=${lon - d},${lat - d},${lon + d},${lat + d}&limit=10`;
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const features = Array.isArray(data.features) ? data.features : [];
+
+    return features
+      .map((f) => {
+        const p = f.properties || {};
+        const title = (p.alert_name_en || p.name_en || p.headline_en || p.alert_type || "").toLowerCase();
+        const area = (p.feature_name_en || p.area_en || "").trim();
+        const body =
+          p.alert_text_en ||
+          p.text_en ||
+          p.description_en ||
+          readEcccValue(p.alert_text) ||
+          readEcccValue(p.text) ||
+          "";
+        return { title, area, body: body.trim() };
+      })
+      .filter((a) => a.body);
+  } catch (_) {
+    return [];
+  }
+}
 
 function normalizeEcccWeather(feature) {
   const props = feature.properties || {};
@@ -769,6 +798,21 @@ async function fetchWeather(loc, options = {}) {
 
     if (eccc) {
       const weather = normalizeEcccWeather(eccc);
+      
+      if (weather.alerts.length) {
+        const fullAlerts = await fetchFullEcccAlertTexts(loc.lat, loc.lon);
+        if (token !== weatherLoadToken) return;
+        for (const alert of weather.alerts) {
+          const descLower = alert.description.toLowerCase();
+          const match =
+            fullAlerts.find((fa) => fa.title && (descLower.includes(fa.title) || fa.title.includes(descLower))) ||
+            (fullAlerts.length === 1 ? fullAlerts[0] : null);
+          if (match) {
+            if (!alert.text && match.body) alert.text = match.body;
+            if (!alert.area && match.area) alert.area = match.area;
+          }
+        }
+      }
 
       try {
         const omData = await omPromise;
@@ -893,9 +937,21 @@ function renderAlerts(alerts) {
     const details = document.createElement("div");
     details.className = "alert-details hidden";
 
-    const bodyText = document.createElement("p");
-    bodyText.textContent = alert.text || `${alert.description} in effect for this area.`;
-    details.appendChild(bodyText);
+    if (alert.area) {
+      const areaEl = document.createElement("div");
+      areaEl.className = "alert-area";
+      areaEl.textContent = `In effect for: ${alert.area}`;
+      details.appendChild(areaEl);
+    }
+
+    const fullText = alert.text || `${alert.description} in effect for this area.`;
+    for (const para of fullText.split(/\n{2,}/)) {
+      const cleaned = para.trim();
+      if (!cleaned) continue;
+      const p = document.createElement("p");
+      p.textContent = cleaned;
+      details.appendChild(p);
+    }
 
     const timeParts = [];
     if (alert.eventIssue) {
@@ -910,15 +966,6 @@ function renderAlerts(alerts) {
       meta.textContent = timeParts.join(" • ");
       details.appendChild(meta);
     }
-
-    const link = document.createElement("a");
-    link.className = "alert-link";
-    link.href = alert.url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "Full Environment Canada bulletin ↗";
-    link.onclick = (e) => e.stopPropagation();
-    details.appendChild(link);
 
     const toggleExpand = () => {
       const expanded = banner.classList.toggle("expanded");

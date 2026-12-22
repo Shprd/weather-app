@@ -317,10 +317,17 @@ body {
   border-top: 1px solid rgba(255, 255, 255, 0.15);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   font-size: 0.82rem;
-  line-height: 1.4;
+  line-height: 1.45;
+  max-height: 260px;
+  overflow-y: auto;
   user-select: text;
+}
+.alert-area {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.95;
 }
 
 .alert-meta {
