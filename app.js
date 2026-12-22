@@ -1007,6 +1007,31 @@ function renderObservations(obs, timeZone) {
   document.getElementById("moonIllumination").textContent = `${moon.illumination}% illuminated`;
 }
 
+function getTempRangeGradient(low, high) {
+  const getColor = (t) => {
+    if (t <= -10) return "#6366f1"; // Deep indigo (extreme cold)
+    if (t <= 0) return "#38bdf8";   // Icy blue (freezing)
+    if (t <= 25) return "#fbbf24";  // Amber gold (mild/warm)
+    return "#f97316";               // Orange-red (hot)
+  };
+
+  if (high <= low) return getColor(low);
+
+  const stops = [`${getColor(low)} 0%`];
+  for (const threshold of [-10, 0, 25]) {
+    if (low < threshold && high > threshold) {
+      const pct = ((threshold - low) / (high - low)) * 100;
+      const startPct = Math.max(0, pct - 6).toFixed(1);
+      const endPct = Math.min(100, pct + 6).toFixed(1);
+      stops.push(`${getColor(threshold - 0.1)} ${startPct}%`);
+      stops.push(`${getColor(threshold + 0.1)} ${endPct}%`);
+    }
+  }
+  stops.push(`${getColor(high)} 100%`);
+
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
+}
+
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
   const cur = weather.current;
@@ -1023,6 +1048,22 @@ function renderWeather(weather, options = {}) {
   const fmtTemp = (v) => (v !== null && v !== undefined ? `${Math.round(v)}°` : "--°");
 
   document.getElementById("currentIcon").innerHTML = getWeatherIconSvg(cur.icon);
+  const heroCard = document.querySelector(".current-card");
+  if (heroCard) {
+    heroCard.classList.remove("glow-sun", "glow-moon", "glow-rain", "glow-snow", "glow-storm", "glow-clouds");
+    const glowMap = {
+      sun: "glow-sun",
+      "partly-cloudy": "glow-sun",
+      moon: "glow-moon",
+      "partly-cloudy-night": "glow-moon",
+      rain: "glow-rain",
+      snow: "glow-snow",
+      storm: "glow-storm",
+      clouds: "glow-clouds",
+      fog: "glow-clouds"
+    };
+    heroCard.classList.add(glowMap[cur.icon] || "glow-clouds");
+  }
   document.getElementById("currentTemp").textContent = fmtTemp(cur.temp);
   document.getElementById("feelsLike").textContent = `Feels ${fmtTemp(cur.feelsLike)}`;
   document.getElementById("weatherDesc").textContent = cur.description;
@@ -1069,13 +1110,15 @@ function renderWeather(weather, options = {}) {
   const hourTimeOpts = { hour: "numeric", hour12: true };
   if (weather.timeZone) hourTimeOpts.timeZone = weather.timeZone;
 
-  for (const h of weather.hourly) {
+  weather.hourly.forEach((h, idx) => {
     const item = document.createElement("div");
     item.className = "hour-item";
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted hour-time";
-    timeSpan.textContent = new Date(h.time).toLocaleTimeString("en-US", hourTimeOpts);
+    timeSpan.textContent = idx === 0
+      ? "Now"
+      : new Date(h.time).toLocaleTimeString("en-US", hourTimeOpts);
 
     const iconSpan = document.createElement("span");
     iconSpan.className = "hour-icon";
@@ -1096,7 +1139,7 @@ function renderWeather(weather, options = {}) {
 
     item.append(timeSpan, iconSpan, tempStrong, feelsSpan, popSpan);
     hourlyEl.appendChild(item);
-  }
+  });
 
   const dailyEl = document.getElementById("dailyList");
   dailyEl.replaceChildren();
@@ -1134,20 +1177,79 @@ function renderWeather(weather, options = {}) {
     return row;
   };
 
-  for (const d of weather.daily) {
+    const allTemps = weather.daily
+    .flatMap((d) => [d.day?.temp, d.night?.temp])
+    .filter((t) => t !== null && t !== undefined && Number.isFinite(Number(t)))
+    .map(Number);
+  const weekMin = allTemps.length ? Math.min(...allTemps) : 0;
+  const weekMax = allTemps.length ? Math.max(...allTemps) : 1;
+  const weekSpan = Math.max(1, weekMax - weekMin);
+
+    weather.daily.forEach((d, dayIdx) => {
     const group = document.createElement("div");
     group.className = "day-group";
+
+    const headerRow = document.createElement("div");
+    headerRow.className = "day-header-row";
 
     const heading = document.createElement("div");
     heading.className = "day-heading";
     heading.textContent = d.label;
-    group.appendChild(heading);
+    headerRow.appendChild(heading);
+
+    const dayTemps = [d.day?.temp, d.night?.temp]
+      .filter((t) => t !== null && t !== undefined && Number.isFinite(Number(t)))
+      .map(Number);
+
+    if (dayTemps.length) {
+      const low = Math.min(...dayTemps);
+      const high = Math.max(...dayTemps);
+      const leftPct = ((low - weekMin) / weekSpan) * 100;
+      const widthPct = Math.max(10, ((high - low) / weekSpan) * 100);
+
+      const rangeWrap = document.createElement("div");
+      rangeWrap.className = "day-range-wrap";
+
+      const minSpan = document.createElement("span");
+      minSpan.className = "day-range-min";
+      minSpan.textContent = fmtTemp(low);
+
+      const track = document.createElement("div");
+      track.className = "day-range-track";
+
+      const fill = document.createElement("div");
+      fill.className = "day-range-fill";
+      fill.style.left = `${leftPct.toFixed(1)}%`;
+      fill.style.width = `${Math.min(100 - leftPct, widthPct).toFixed(1)}%`;
+
+      track.appendChild(fill);
+
+      fill.style.background = getTempRangeGradient(low, high);
+
+      if (dayIdx === 0 && cur.temp !== null && cur.temp !== undefined && Number.isFinite(Number(cur.temp))) {
+        const clampedTemp = Math.min(weekMax, Math.max(weekMin, Number(cur.temp)));
+        const dotPct = ((clampedTemp - weekMin) / weekSpan) * 100;
+        const dot = document.createElement("div");
+        dot.className = "day-range-dot";
+        dot.style.left = `${dotPct.toFixed(1)}%`;
+        track.appendChild(dot);
+      }
+
+      const maxSpan = document.createElement("span");
+      maxSpan.className = "day-range-max";
+      maxSpan.textContent = fmtTemp(high);
+
+      rangeWrap.append(minSpan, track, maxSpan);
+      headerRow.appendChild(rangeWrap);
+    }
+
+    group.appendChild(headerRow);
 
     if (d.day) group.appendChild(renderPeriodRow(d.day, false));
     if (d.night) group.appendChild(renderPeriodRow(d.night, true));
 
     dailyEl.appendChild(group);
-  }
+  });
 }
 
 async function loadRadarTimeline() {

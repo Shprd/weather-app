@@ -97,11 +97,118 @@ body {
 }
 
 /* Cards */
+/* 1 & 3. Subtle OLED Card Elevation + Dynamic Hero Glow */
 .card {
   background: var(--card);
   border: 1px solid var(--card-border);
   border-radius: 16px;
   padding: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+.current-card {
+  position: relative;
+  overflow: hidden;
+  transition: background 0.4s ease;
+}
+
+.current-card.glow-sun {
+  background: radial-gradient(circle at 88% 14%, rgba(251, 191, 36, 0.22), transparent 58%), var(--card);
+}
+
+.current-card.glow-moon {
+  background: radial-gradient(circle at 88% 14%, rgba(165, 180, 252, 0.2), transparent 58%), var(--card);
+}
+
+.current-card.glow-rain {
+  background: radial-gradient(circle at 88% 14%, rgba(56, 189, 248, 0.2), transparent 58%), var(--card);
+}
+
+.current-card.glow-snow {
+  background: radial-gradient(circle at 88% 14%, rgba(226, 232, 240, 0.2), transparent 58%), var(--card);
+}
+
+.current-card.glow-storm {
+  background: radial-gradient(circle at 88% 14%, rgba(192, 132, 252, 0.22), transparent 58%), var(--card);
+}
+
+.current-card.glow-clouds {
+  background: radial-gradient(circle at 88% 14%, rgba(148, 163, 184, 0.16), transparent 58%), var(--card);
+}
+
+#currentIcon svg {
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.4));
+}
+
+/* 2. Highlight "Now" in Next 24 Hours */
+.hour-item:first-child {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.hour-item:first-child .hour-time {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* 4. 7-Day Temperature Range Bars */
+.day-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.day-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-range-min {
+  color: var(--muted);
+  min-width: 24px;
+  text-align: right;
+}
+
+.day-range-max {
+  color: var(--text);
+  font-weight: 600;
+  min-width: 24px;
+  text-align: left;
+}
+
+.day-range-track {
+  width: 68px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(51, 65, 85, 0.5);
+  position: relative;
+}
+
+.day-range-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #fbbf24);
+}
+
+.day-range-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f8fafc;
+  border: 2px solid #0f172a;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+  transform: translate(-50%, -50%);
+  z-index: 2;
 }
 
 .card h2 {
