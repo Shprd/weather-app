@@ -406,6 +406,7 @@ function normalizeEcccWeather(feature) {
     forecastsRaw[0]?.abbreviatedForecast?.textSummary?.en ||
     "Conditions";
   const windSpeed = readEcccNumber(cur.wind?.speed) ?? readEcccNumber(hourlyRaw[0]?.wind?.speed);
+  const windGust = readEcccNumber(cur.wind?.gust) ?? readEcccNumber(hourlyRaw[0]?.wind?.gust);
   const windDirection = readEcccValue(cur.wind?.direction) ?? readEcccValue(hourlyRaw[0]?.wind?.direction);
   const humidity = readEcccNumber(cur.relativeHumidity);
   const precipProb = readEcccValue(hourlyRaw[0]?.lop) ?? 0;
@@ -515,6 +516,7 @@ function normalizeEcccWeather(feature) {
       description,
       icon,
       windSpeed,
+      windGust,
       windDirection,
       humidity,
       precipProb,
@@ -611,6 +613,7 @@ function normalizeOpenMeteoWeather(data) {
       description: WMO_CODES[cur.weather_code] || "Conditions",
       icon: mapWmoIconCode(cur.weather_code),
       windSpeed: cur.wind_speed_10m,
+      windGust: typeof cur.wind_gusts_10m === "number" ? cur.wind_gusts_10m : null,
       windDirection: null,
       humidity: cur.relative_humidity_2m,
       precipProb: cur.precipitation_probability ?? 0,
@@ -661,7 +664,7 @@ async function fetchWeather(loc, options = {}) {
 
   const ecccPromise = fetchNearestEcccStation(loc.lat, loc.lon);
   const omFullBase = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
+  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
   const omPromise = fetch(`${omFullBase}?${omFullParams}`).then((r) => {
     if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
     return r.json();
@@ -703,6 +706,9 @@ async function fetchWeather(loc, options = {}) {
         const omData = await omPromise;
         if (token !== weatherLoadToken) return;
         const omWeather = omNormalized || normalizeOpenMeteoWeather(omData);
+        if ((weather.current.windGust === null || weather.current.windGust === undefined) && omWeather.current.windGust !== null) {
+          weather.current.windGust = omWeather.current.windGust;
+        }
         if (omWeather.timeZone) weather.timeZone = omWeather.timeZone;
         if ((weather.current.humidity === null || weather.current.humidity === undefined) && omWeather.current.humidity !== null) {
           weather.current.humidity = omWeather.current.humidity;
@@ -1088,10 +1094,28 @@ function renderWeather(weather, options = {}) {
     }
   }
 
-  document.getElementById("windSpeed").textContent =
-    cur.windSpeed !== null && cur.windSpeed !== undefined
-      ? `${Math.round(cur.windSpeed)} km/h${cur.windDirection ? ` ${cur.windDirection}` : ""}`
-      : "-- km/h";
+    const windEl = document.getElementById("windSpeed");
+  windEl.replaceChildren();
+  if (cur.windSpeed !== null && cur.windSpeed !== undefined) {
+    const mainSpan = document.createElement("span");
+    mainSpan.textContent = `${Math.round(cur.windSpeed)} km/h${cur.windDirection ? ` ${cur.windDirection}` : ""}`;
+    windEl.appendChild(mainSpan);
+
+    const hasGust =
+      cur.windGust !== null &&
+      cur.windGust !== undefined &&
+      Math.round(cur.windGust) > Math.round(cur.windSpeed);
+    if (hasGust) {
+      const gustSpan = document.createElement("span");
+      gustSpan.className = "wind-gust";
+      gustSpan.innerHTML = `<svg class="gust-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>Gusts ${Math.round(cur.windGust)} km/h`;
+      windEl.appendChild(gustSpan);
+    }
+  } else {
+    windEl.textContent = "-- km/h";
+  }
+
+
   document.getElementById("humidity").textContent =
     cur.humidity !== null && cur.humidity !== undefined
       ? `${Math.round(Number(cur.humidity))}%`

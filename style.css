@@ -563,6 +563,31 @@ body {
   font-size: 0.75rem;
 }
 
+#windSpeed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+
+.wind-gust {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.gust-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
 /* Radar */
 .section-header {
   display: flex;
