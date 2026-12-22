@@ -988,6 +988,39 @@ function getZonedClockParts(date, timeZone) {
   };
 }
 
+function parseSunClock(raw, timeZone) {
+  if (!raw) return null;
+
+  // Open-Meteo wall-clock string without offset (already in the target city's local time)
+  if (typeof raw === "string" && !raw.endsWith("Z") && !/[+-]\d{2}:?\d{2}$/.test(raw)) {
+    const [datePart, timePart] = raw.split("T");
+    if (!datePart || !timePart) return null;
+    const [year, month, day] = datePart.split("-").map(Number);
+    const [hour, minute] = timePart.split(":").map(Number);
+    const period = hour >= 12 ? "p.m." : "a.m.";
+    const hour12 = hour % 12 || 12;
+    return {
+      year,
+      month,
+      day,
+      hour,
+      minute,
+      label: `${hour12}:${String(minute).padStart(2, "0")} ${period}`
+    };
+  }
+
+  // ECCC UTC ISO string (ends in 'Z' or offset)
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = getZonedClockParts(d, timeZone);
+  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
+  if (timeZone) opts.timeZone = timeZone;
+  return {
+    ...parts,
+    label: d.toLocaleTimeString("en-CA", opts)
+  };
+}
+
 function renderObservations(obs, timeZone) {
   const obsDateEl = document.getElementById("obsDate");
   if (obsDateEl) {
@@ -1001,27 +1034,19 @@ function renderObservations(obs, timeZone) {
   const sunDot = document.getElementById("sunDot");
   const sunFillWedge = document.getElementById("sunFillWedge");
 
-  const sunriseDate = obs?.sunrise ? new Date(obs.sunrise) : null;
-  const sunsetDate = obs?.sunset ? new Date(obs.sunset) : null;
-  const fmtSunTime = (d) => {
-    if (!d || Number.isNaN(d.getTime())) return "--:--";
-    const opts = { hour: "numeric", minute: "2-digit", hour12: true };
-    if (timeZone) opts.timeZone = timeZone;
-    return d.toLocaleTimeString("en-CA", opts);
-  };
+    const riseInfo = parseSunClock(obs?.sunrise, timeZone);
+  const setInfo = parseSunClock(obs?.sunset, timeZone);
 
-  sunriseEl.textContent = fmtSunTime(sunriseDate);
-  sunsetEl.textContent = fmtSunTime(sunsetDate);
+  sunriseEl.textContent = riseInfo ? riseInfo.label : "--:--";
+  sunsetEl.textContent = setInfo ? setInfo.label : "--:--";
 
   const arcLength = Math.PI * 56;
-  if (sunriseDate && sunsetDate && !Number.isNaN(sunriseDate.getTime()) && !Number.isNaN(sunsetDate.getTime())) {
+  if (riseInfo && setInfo) {
     const nowParts = getZonedClockParts(new Date(), timeZone);
-    const riseParts = getZonedClockParts(sunriseDate, timeZone);
-    const setParts = getZonedClockParts(sunsetDate, timeZone);
 
     const nowMins = nowParts.hour * 60 + nowParts.minute;
-    const riseMins = riseParts.hour * 60 + riseParts.minute;
-    const setMins = setParts.hour * 60 + setParts.minute;
+    const riseMins = riseInfo.hour * 60 + riseInfo.minute;
+    const setMins = setInfo.hour * 60 + setInfo.minute;
 
     let progress = 0;
     if (nowMins >= setMins) {
