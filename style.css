@@ -734,6 +734,13 @@ body {
   color: var(--accent);
 }
 
+.hour-accum {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text);
+  opacity: 0.9;
+}
+
 .daily-list {
   display: flex;
   flex-direction: column;
@@ -821,10 +828,20 @@ body {
 .period-pop {
   color: var(--accent);
   font-size: 0.78rem;
-  width: 52px;
-  text-align: right;
+  min-width: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.period-accum {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text);
+  opacity: 0.88;
 }
 
 .period-temp {

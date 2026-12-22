@@ -196,13 +196,64 @@ async function fetchNearestEcccStation(lat, lon) {
   return null;
 }
 
-function extractEcccPop(forecast) {
-  const explicitPop = forecast.abbreviatedForecast?.pop?.value?.en;
-  if (explicitPop !== undefined && explicitPop !== null) return Number(explicitPop);
+function extractEcccPop(forecast, accum = null) {
+  const explicitPop = readEcccNumber(forecast.abbreviatedForecast?.pop);
+  if (explicitPop !== null) return explicitPop;
 
-  const text = forecast.cloudPrecip?.en || forecast.textSummary?.en || "";
+  const text = `${forecast.cloudPrecip?.en || ""} ${forecast.textSummary?.en || ""}`;
   const match = text.match(/(\d+)\s*percent/i);
-  return match ? parseInt(match[1], 10) : null;
+  if (match) return parseInt(match[1], 10);
+
+  if (accum) return 100;
+
+  const summary = (forecast.abbreviatedForecast?.textSummary?.en || "").trim();
+  const isUncertain = /\b(chance|risk|possible|isolated|scattered|few)\b/i.test(`${summary} ${text}`);
+  const mentionsPrecip = /\b(rain|showers?|snow|flurries|drizzle|thunderstorms?|freezing rain|ice pellets|blizzard)\b/i.test(summary);
+
+  if (mentionsPrecip && !isUncertain) {
+    return 100;
+  }
+
+  return 0;
+}
+
+function formatAccumValue(val, unit) {
+  if (val === null || val === undefined || !Number.isFinite(val)) return null;
+  const rounded = Math.round(val * 10) / 10;
+  if (rounded < 0.1) return null;
+  const display = rounded < 2 ? rounded : Math.round(rounded);
+  return `${display} ${unit}`;
+}
+
+function extractEcccAccumulation(forecast) {
+  const accumNode = forecast.precipitation?.accumulation;
+  const items = Array.isArray(accumNode) ? accumNode : accumNode ? [accumNode] : [];
+
+  for (const item of items) {
+    const rawVal = readEcccValue(item.amount ?? item.value ?? item);
+    const unitRaw = (readEcccValue(item.units ?? item.unit) || "").toString().trim().toLowerCase();
+    const unit = unitRaw === "cm" ? "cm" : unitRaw === "mm" ? "mm" : null;
+    if (rawVal !== null && unit) {
+      const str = String(rawVal).trim();
+      const rangeMatch = str.match(/(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)/i);
+      if (rangeMatch) return `${rangeMatch[1]}–${rangeMatch[2]} ${unit}`;
+      const num = Number(str);
+      if (Number.isFinite(num) && num >= 0.1) return formatAccumValue(num, unit);
+    }
+  }
+
+  const text = forecast.textSummary?.en || "";
+  const textMatch = text.match(
+    /(?:amount|accumulation|rainfall|snowfall)[^.]*?(\d+(?:\.\d+)?)(?:\s*(?:to|-)\s*(\d+(?:\.\d+)?))?\s*(cm|mm)\b/i
+  ) || text.match(/\b(\d+(?:\.\d+)?)\s*(?:to|-)\s*(\d+(?:\.\d+)?)\s*(cm|mm)\b/i);
+
+  if (textMatch) {
+    const [, minVal, maxVal, unitRaw] = textMatch;
+    const unit = unitRaw.toLowerCase();
+    return maxVal ? `${minVal}–${maxVal} ${unit}` : `${minVal} ${unit}`;
+  }
+
+  return null;
 }
 
 function abbreviateDayLabel(name) {
@@ -441,7 +492,8 @@ function normalizeEcccWeather(feature) {
       feelsLike: hFeelsLike,
       icon: hIcon,
       isSnow: hIsSnow,
-      precipProb: readEcccNumber(h.lop) ?? 0
+      precipProb: readEcccNumber(h.lop) ?? 0,
+      accum: null
     };
   });
 
@@ -456,6 +508,7 @@ function normalizeEcccWeather(feature) {
     const desc = f.abbreviatedForecast?.textSummary?.en || "";
     const iconCode = f.abbreviatedForecast?.icon?.value ?? f.abbreviatedForecast?.iconCode?.value;
     const icon = mapEcccIconCode(iconCode, desc);
+    const accum = extractEcccAccumulation(f);
     const pop = extractEcccPop(f);
     const isSnow = isHourlySnow(icon, desc, tempVal);
     const isNight = tempClass === "low" || /night|tonight/i.test(periodName);
@@ -465,6 +518,7 @@ function normalizeEcccWeather(feature) {
       icon,
       temp: tempVal,
       precipProb: pop,
+      accum,
       isSnow
     };
 
@@ -545,15 +599,23 @@ function normalizeOpenMeteoWeather(data) {
     const hFeelsLike = data.hourly.apparent_temperature?.[i] ?? hTemp;
     const hCond = WMO_CODES[hCode] || "";
     const hIsSnow = isHourlySnow(hIcon, hCond, hTemp);
+    const hRain = data.hourly.rain?.[i] ?? 0;
+    const hSnow = data.hourly.snowfall?.[i] ?? 0;
+    const hAccum = hSnow >= 0.1
+      ? formatAccumValue(hSnow, "cm")
+      : formatAccumValue(hRain, "mm");
+
 
     hourly.push({
       time: data.hourly.time[i],
       temp: hTemp,
       feelsLike: hFeelsLike,
       icon: hIcon,
-      isSnow: hIsSnow,
-      precipProb: data.hourly.precipitation_probability[i] ?? 0
+      isSnow: hIsSnow || hSnow >= 0.1,
+      precipProb: data.hourly.precipitation_probability[i] ?? 0,
+      accum: hAccum
     });
+
   }
 
   const summarizePeriod = (indices, isNight, fallbackTemp, fallbackCode, fallbackPop) => {
@@ -566,13 +628,19 @@ function normalizeOpenMeteoWeather(data) {
     const code = codes.length ? Math.max(...codes) : fallbackCode;
     const description = WMO_CODES[code] || "";
     const icon = mapWmoIconCode(code);
+        const rainSum = indices.reduce((sum, idx) => sum + (data.hourly.rain?.[idx] ?? 0), 0);
+    const snowSum = indices.reduce((sum, idx) => sum + (data.hourly.snowfall?.[idx] ?? 0), 0);
+    const accum = snowSum >= 0.1
+      ? formatAccumValue(snowSum, "cm")
+      : formatAccumValue(rainSum, "mm");
 
     return {
       description,
       icon,
       temp,
       precipProb,
-      isSnow: isHourlySnow(icon, description, temp)
+      accum,
+      isSnow: isHourlySnow(icon, description, temp) || snowSum >= 0.1
     };
   };
 
@@ -664,7 +732,7 @@ async function fetchWeather(loc, options = {}) {
 
   const ecccPromise = fetchNearestEcccStation(loc.lat, loc.lon);
   const omFullBase = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
+  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl,rain,snowfall&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
   const omPromise = fetch(`${omFullBase}?${omFullParams}`).then((r) => {
     if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
     return r.json();
@@ -722,6 +790,42 @@ async function fetchWeather(loc, options = {}) {
         if ((weather.observations.uvIndex === null || weather.observations.uvIndex === undefined) && omWeather.observations.uvIndex !== null) {
           weather.observations.uvIndex = omWeather.observations.uvIndex;
         }
+        if (Array.isArray(weather.hourly) && Array.isArray(omWeather.hourly)) {
+          const omByHourMs = new Map(
+            omWeather.hourly.map((h) => [Math.floor(new Date(h.time).getTime() / 3600000), h])
+          );
+          for (const h of weather.hourly) {
+            const match = omByHourMs.get(Math.floor(new Date(h.time).getTime() / 3600000));
+            if (match?.accum) {
+              h.accum = match.accum;
+              if (match.accum.endsWith("cm")) h.isSnow = true;
+            }
+          }
+        }
+        if (Array.isArray(weather.daily) && Array.isArray(omWeather.daily)) {
+          const omByLabel = new Map(omWeather.daily.map((d) => [d.label.toLowerCase(), d]));
+          for (const d of weather.daily) {
+            const omDay = omByLabel.get(d.label.toLowerCase());
+            if (!omDay) continue;
+            if (d.day) {
+              if (d.day.precipProb === 0 && (omDay.day?.precipProb ?? 0) >= 30) {
+                d.day.precipProb = omDay.day.precipProb;
+              }
+              if (!d.day.accum && d.day.precipProb > 0 && omDay.day?.accum) {
+                d.day.accum = omDay.day.accum;
+              }
+            }
+            if (d.night) {
+              if (d.night.precipProb === 0 && (omDay.night?.precipProb ?? 0) >= 30) {
+                d.night.precipProb = omDay.night.precipProb;
+              }
+              if (!d.night.accum && d.night.precipProb > 0 && omDay.night?.accum) {
+                d.night.accum = omDay.night.accum;
+              }
+            }
+          }
+        }
+
       } catch (_) {}
 
       weatherCache.set(cacheKey, { ts: Date.now(), data: weather });
@@ -1162,6 +1266,14 @@ function renderWeather(weather, options = {}) {
     popSpan.textContent = `${h.isSnow ? "❄️" : "💧"} ${h.precipProb ?? 0}%`;
 
     item.append(timeSpan, iconSpan, tempStrong, feelsSpan, popSpan);
+
+    if (h.accum) {
+      const accumSpan = document.createElement("span");
+      accumSpan.className = "hour-accum";
+      accumSpan.textContent = h.accum;
+      item.appendChild(accumSpan);
+    }
+
     hourlyEl.appendChild(item);
   });
 
@@ -1185,13 +1297,22 @@ function renderWeather(weather, options = {}) {
     descSpan.className = "period-desc muted";
     descSpan.textContent = period.description;
 
-    const popSpan = document.createElement("span");
+        const popSpan = document.createElement("span");
     popSpan.className = "period-pop";
     const popIcon = period.isSnow ? "❄️" : "💧";
-    popSpan.textContent =
+    const popLine = document.createElement("span");
+    popLine.textContent =
       period.precipProb !== null && period.precipProb !== undefined
         ? `${popIcon} ${period.precipProb}%`
         : `${popIcon} --%`;
+    popSpan.appendChild(popLine);
+
+    if (period.accum) {
+      const accumLine = document.createElement("span");
+      accumLine.className = "period-accum";
+      accumLine.textContent = period.accum;
+      popSpan.appendChild(accumLine);
+    }
 
     const tempStrong = document.createElement("strong");
     tempStrong.className = "period-temp";
