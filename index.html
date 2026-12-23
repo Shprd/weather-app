@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <div class="app-container">
@@ -178,7 +178,7 @@
     leafletScript.src = `${leafletBase}/leaflet.js`;
     leafletScript.onload = () => {
       const appScript = document.createElement("script");
-      appScript.src = "app.js?v=3";
+      appScript.src = "app.js?v=4";
       appScript.onload = () => {
         if (typeof initApp === "function") initApp();
       };

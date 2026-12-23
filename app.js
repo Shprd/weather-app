@@ -21,6 +21,8 @@ let radarDirty = true;
 let weatherLoadToken = 0;
 let selectedHourIndex = null;
 let renderedHourlyItems = [];
+let selectedPeriodKey = null;
+let renderedPeriodMap = new Map();
 
 const STATION_CACHE_KEY = "ecccStationIdCache";
 let stationIdCache = {};
@@ -553,12 +555,14 @@ function normalizeEcccWeather(feature) {
   const daily = [];
   for (const f of forecastsRaw) {
     const periodName = f.period?.textForecastName?.en || "";
+    const periodTitle = periodName.trim();
     const tempObj = Array.isArray(f.temperatures?.temperature)
       ? f.temperatures.temperature[0]
       : f.temperatures?.temperature;
     const tempClass = tempObj?.class?.en;
     const tempVal = tempObj?.value?.en ?? null;
     const desc = f.abbreviatedForecast?.textSummary?.en || "";
+    const fullText = (f.textSummary?.en || "").trim() || desc;
     const iconCode = f.abbreviatedForecast?.icon?.value ?? f.abbreviatedForecast?.iconCode?.value;
     const icon = mapEcccIconCode(iconCode, desc);
     const accum = extractEcccAccumulation(f);
@@ -568,6 +572,8 @@ function normalizeEcccWeather(feature) {
 
     const periodData = {
       description: desc,
+      textSummary: fullText,
+      periodTitle,
       icon,
       temp: tempVal,
       precipProb: pop,
@@ -684,25 +690,58 @@ function normalizeOpenMeteoWeather(data) {
     const temps = indices.map((idx) => data.hourly.temperature_2m[idx]).filter((v) => typeof v === "number");
     const pops = indices.map((idx) => data.hourly.precipitation_probability[idx]).filter((v) => typeof v === "number");
     const codes = indices.map((idx) => data.hourly.weather_code?.[idx]).filter((v) => typeof v === "number");
+    const winds = indices.map((idx) => data.hourly.wind_speed_10m?.[idx]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    const gusts = indices.map((idx) => data.hourly.wind_gusts_10m?.[idx]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    const apparents = indices.map((idx) => data.hourly.apparent_temperature?.[idx]).filter((v) => typeof v === "number" && Number.isFinite(v));
 
     const temp = temps.length ? (isNight ? Math.min(...temps) : Math.max(...temps)) : fallbackTemp;
     const precipProb = pops.length ? Math.max(...pops) : (fallbackPop ?? 0);
     const code = codes.length ? Math.max(...codes) : fallbackCode;
     const description = WMO_CODES[code] || "";
     const icon = mapWmoIconCode(code);
-        const rainSum = indices.reduce((sum, idx) => sum + (data.hourly.rain?.[idx] ?? 0), 0);
+    const rainSum = indices.reduce((sum, idx) => sum + (data.hourly.rain?.[idx] ?? 0), 0);
     const snowSum = indices.reduce((sum, idx) => sum + (data.hourly.snowfall?.[idx] ?? 0), 0);
     const accum = snowSum >= 0.1
       ? formatAccumValue(snowSum, "cm")
       : formatAccumValue(rainSum, "mm");
+    const isSnow = isHourlySnow(icon, description, temp) || snowSum >= 0.1;
+
+    let textSummary = description;
+    if (description) {
+      const dirCounts = {};
+      for (const idx of indices) {
+        const d = degToCompass(data.hourly.wind_direction_10m?.[idx]);
+        if (d) dirCounts[d] = (dirCounts[d] || 0) + 1;
+      }
+      const dir = Object.entries(dirCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+      const maxWind = winds.length ? Math.round(Math.max(...winds)) : null;
+      const maxGust = gusts.length ? Math.round(Math.max(...gusts)) : null;
+      const feelsVal = apparents.length ? Math.round(isNight ? Math.min(...apparents) : Math.max(...apparents)) : null;
+      const tempLabel = temp !== null && temp !== undefined ? Math.round(temp) : null;
+      const feelsStr = feelsVal !== null && tempLabel !== null && Math.abs(feelsVal - tempLabel) >= 2
+        ? ` (feels like ${feelsVal}°)`
+        : "";
+      const gustStr = maxGust !== null && maxWind !== null && maxGust > maxWind + 5
+        ? ` gusting to ${maxGust}`
+        : "";
+      const windStr = maxWind !== null
+        ? ` Wind ${maxWind} km/h${dir ? ` ${dir}` : ""}${gustStr}.`
+        : "";
+      const accumStr = accum
+        ? ` Expected ${isSnow ? "snowfall" : "rainfall"} ${accum}.`
+        : (precipProb >= 20 ? ` ${precipProb}% chance of precipitation.` : "");
+      const tempPart = tempLabel !== null ? ` ${isNight ? "Low" : "High"} ${tempLabel}°${feelsStr}.` : "";
+      textSummary = `${description}.${tempPart}${windStr}${accumStr}`;
+    }
 
     return {
       description,
+      textSummary,
       icon,
       temp,
       precipProb,
       accum,
-      isSnow: isHourlySnow(icon, description, temp) || snowSum >= 0.1
+      isSnow
     };
   };
 
@@ -1616,10 +1655,23 @@ function renderWeather(weather, options = {}) {
 
   const dailyEl = document.getElementById("dailyList");
   dailyEl.replaceChildren();
+  selectedPeriodKey = null;
+  renderedPeriodMap.clear();
 
-  const renderPeriodRow = (period, isNight) => {
+  const renderPeriodRow = (period, isNight, dayLabel, periodKey) => {
     const row = document.createElement("div");
     row.className = `period-row ${isNight ? "night-period" : "day-period"}`;
+    row.dataset.periodKey = periodKey;
+
+    renderedPeriodMap.set(periodKey, {
+      headerTitle: period.periodTitle || `${dayLabel} ${isNight ? "Night" : "Day"}`,
+      icon: period.icon,
+      tempLabel:
+        period.temp !== null && period.temp !== undefined
+          ? `${isNight ? "Low" : "High"} ${Math.round(period.temp)}°`
+          : "",
+      textSummary: period.textSummary || period.description || ""
+    });
 
     const badge = document.createElement("span");
     badge.className = "period-badge";
@@ -1727,8 +1779,8 @@ function renderWeather(weather, options = {}) {
 
     group.appendChild(headerRow);
 
-    if (d.day) group.appendChild(renderPeriodRow(d.day, false));
-    if (d.night) group.appendChild(renderPeriodRow(d.night, true));
+    if (d.day) group.appendChild(renderPeriodRow(d.day, false, d.label, `${dayIdx}-day`));
+    if (d.night) group.appendChild(renderPeriodRow(d.night, true, d.label, `${dayIdx}-night`));
 
     dailyEl.appendChild(group);
   });
@@ -1922,6 +1974,64 @@ function setupUIEvents() {
         selectedHourIndex = idx;
         renderHourlyDetailStrip(idx);
       }
+    });
+  }
+
+  const dailyListEl = document.getElementById("dailyList");
+  if (dailyListEl) {
+    dailyListEl.addEventListener("click", (e) => {
+      const row = e.target.closest(".period-row");
+      if (!row || !dailyListEl.contains(row)) return;
+
+      dailyListEl.querySelectorAll(".period-detail-drawer").forEach((el) => el.remove());
+      dailyListEl.querySelectorAll(".period-row.is-selected").forEach((el) => el.classList.remove("is-selected"));
+
+      const key = row.dataset.periodKey;
+      if (!key || selectedPeriodKey === key) {
+        selectedPeriodKey = null;
+        return;
+      }
+
+      const data = renderedPeriodMap.get(key);
+      if (!data) {
+        selectedPeriodKey = null;
+        return;
+      }
+
+      selectedPeriodKey = key;
+      row.classList.add("is-selected");
+
+      const drawer = document.createElement("div");
+      drawer.className = "period-detail-drawer";
+
+      const header = document.createElement("div");
+      header.className = "period-detail-header";
+
+      const titleEl = document.createElement("strong");
+      titleEl.textContent = data.headerTitle;
+
+      const metaEl = document.createElement("span");
+      metaEl.className = "period-detail-meta";
+
+      const iconEl = document.createElement("span");
+      iconEl.className = "period-detail-icon";
+      iconEl.setAttribute("aria-hidden", "true");
+      iconEl.innerHTML = getWeatherIconSvg(data.icon);
+
+      const tempEl = document.createElement("strong");
+      tempEl.textContent = data.tempLabel;
+
+      metaEl.append(iconEl, tempEl);
+      header.append(titleEl, metaEl);
+
+      const body = document.createElement("div");
+      body.className = "period-detail-text";
+      const p = document.createElement("p");
+      p.textContent = data.textSummary;
+      body.appendChild(p);
+
+      drawer.append(header, body);
+      row.insertAdjacentElement("afterend", drawer);
     });
   }
 
