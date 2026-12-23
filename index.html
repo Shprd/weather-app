@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <div class="app-container">
@@ -84,11 +84,6 @@
               <div style="text-align: right;"><span class="label">Sunset</span><strong id="sunsetTime">--:--</strong></div>
             </div>
           </div>
-          <div class="obs-tile obs-aqhi">
-            <span class="label" id="aqhiLabel">Air Quality (AQHI)</span>
-            <strong class="aqhi-value" id="aqhiValue">--</strong>
-            <span class="muted aqhi-pm25" id="aqhiPm25">PM2.5: -- µg/m³</span>
-          </div>
           <div class="obs-tile obs-moon">
             <div class="moon-info">
               <span class="label">Moon Phase</span>
@@ -96,6 +91,15 @@
               <span id="moonIllumination" class="muted">--% illuminated</span>
             </div>
             <span id="moonEmoji" class="moon-emoji" aria-hidden="true">🌑</span>
+          </div>
+          <div class="obs-tile obs-aqhi">
+            <span class="label" id="aqhiLabel">Air Quality (AQHI)</span>
+            <strong class="aqhi-value" id="aqhiValue">--</strong>
+            <span class="muted aqhi-pm25" id="aqhiPm25">PM2.5: -- µg/m³</span>
+          </div>
+          <div class="obs-tile obs-dewpoint">
+            <span class="label">Dew Point</span>
+            <strong class="dewpoint-value" id="dewPointValue">--°</strong>
           </div>
         </div>
       </section>
@@ -178,7 +182,7 @@
     leafletScript.src = `${leafletBase}/leaflet.js`;
     leafletScript.onload = () => {
       const appScript = document.createElement("script");
-      appScript.src = "app.js?v=4";
+      appScript.src = "app.js?v=5";
       appScript.onload = () => {
         if (typeof initApp === "function") initApp();
       };

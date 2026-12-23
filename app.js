@@ -491,6 +491,15 @@ async function fetchFullEcccAlertTexts(lat, lon) {
   }
 }
 
+function computeDewPointC(tempC, relHumidity) {
+  if (typeof tempC !== "number" || !Number.isFinite(tempC)) return null;
+  if (typeof relHumidity !== "number" || !Number.isFinite(relHumidity) || relHumidity <= 0) return null;
+  const a = 17.625;
+  const b = 243.04;
+  const alpha = Math.log(relHumidity / 100) + (a * tempC) / (b + tempC);
+  return (b * alpha) / (a - alpha);
+}
+
 function normalizeEcccWeather(feature) {
   const props = feature.properties || {};
   const cur = props.currentConditions || {};
@@ -618,6 +627,7 @@ function normalizeEcccWeather(feature) {
   const pressure = readEcccNumber(cur.pressure);
   const pressureTendency = normalizePressureTendency(cur.pressure?.tendency);
   const visibility = readEcccNumber(cur.visibility);
+  const dewPoint = readEcccNumber(cur.dewpoint) ?? computeDewPointC(temp, humidity);
 
   return {
     source: "eccc",
@@ -637,7 +647,7 @@ function normalizeEcccWeather(feature) {
       observedAt,
       observationStation
     },
-    observations: { sunrise, sunset, pressure, pressureTendency, visibility },
+    observations: { sunrise, sunset, pressure, pressureTendency, visibility, dewPoint },
     hourly,
     daily: daily.slice(0, 7),
     alerts
@@ -806,7 +816,11 @@ function normalizeOpenMeteoWeather(data) {
       uvIndex:
         typeof cur.uv_index === "number" && Number.isFinite(cur.uv_index)
           ? cur.uv_index
-          : null
+          : null,
+      dewPoint:
+        typeof cur.dew_point_2m === "number" && Number.isFinite(cur.dew_point_2m)
+          ? cur.dew_point_2m
+          : computeDewPointC(cur.temperature_2m, cur.relative_humidity_2m)
     },
     hourly,
     daily,
@@ -932,7 +946,7 @@ async function fetchWeather(loc, options = {}) {
   const ecccPromise = fetchNearestEcccStation(loc.lat, loc.lon);
   const aqPromise = fetchAirQuality(loc.lat, loc.lon);
   const omFullBase = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
+  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index,dew_point_2m&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
   const omPromise = fetch(`${omFullBase}?${omFullParams}`).then((r) => {
     if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
     return r.json();
@@ -1004,6 +1018,9 @@ async function fetchWeather(loc, options = {}) {
         }
         if ((weather.observations.uvIndex === null || weather.observations.uvIndex === undefined) && omWeather.observations.uvIndex !== null) {
           weather.observations.uvIndex = omWeather.observations.uvIndex;
+        }
+        if ((weather.observations.dewPoint === null || weather.observations.dewPoint === undefined) && omWeather.observations.dewPoint !== null) {
+          weather.observations.dewPoint = omWeather.observations.dewPoint;
         }
         if (Array.isArray(weather.hourly) && Array.isArray(omWeather.hourly)) {
           const omByHourMs = new Map(
@@ -1398,6 +1415,14 @@ function renderObservations(obs, timeZone, airQuality = null) {
   document.getElementById("moonEmoji").textContent = moon.emoji;
   document.getElementById("moonPhaseName").textContent = moon.name;
   document.getElementById("moonIllumination").textContent = `${moon.illumination}% illuminated`;
+
+  const dewPointEl = document.getElementById("dewPointValue");
+  if (dewPointEl) {
+    dewPointEl.textContent =
+      obs?.dewPoint !== null && obs?.dewPoint !== undefined && Number.isFinite(Number(obs.dewPoint))
+        ? `${Math.round(Number(obs.dewPoint))}°`
+        : "--°";
+  }
 }
 
 function getTempRangeGradient(low, high) {
