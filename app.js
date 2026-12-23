@@ -775,6 +775,104 @@ function normalizeOpenMeteoWeather(data) {
 const weatherCache = new Map();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
+async function fetchAirQuality(lat, lon) {
+  const ecccAqUrl =
+    `${makeUrl(["api", "weather", "gc", "ca"], "collections/aqhi-observations-realtime/items")}` +
+    `?f=json&bbox=${lon - 0.8},${lat - 0.8},${lon + 0.8},${lat + 0.8}&latest=true&limit=10`;
+  const omAqUrl =
+    `${makeUrl(["air-quality-api", "open-meteo", "com"], "v1/air-quality")}` +
+    `?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5`;
+
+  try {
+    const [ecccRes, omRes] = await Promise.allSettled([
+      fetch(ecccAqUrl).then((r) => (r.ok ? r.json() : null)),
+      fetch(omAqUrl).then((r) => (r.ok ? r.json() : null))
+    ]);
+
+    let source = null;
+    let value = null;
+    let risk = null;
+    let cls = null;
+
+    if (ecccRes.status === "fulfilled" && Array.isArray(ecccRes.value?.features)) {
+      let nearestAqhi = null;
+      let minDist = Infinity;
+
+      for (const feature of ecccRes.value.features) {
+        const coords = feature.geometry?.coordinates;
+        const rawAqhi = feature.properties?.aqhi;
+        if (!Array.isArray(coords) || coords.length < 2) continue;
+        if (rawAqhi === null || rawAqhi === undefined) continue;
+        const numAqhi = Number(rawAqhi);
+        if (!Number.isFinite(numAqhi)) continue;
+
+        const [fLon, fLat] = coords;
+        const dist = haversineKm(lat, lon, fLat, fLon);
+        if (dist <= ECCC_MAX_STATION_KM && dist < minDist) {
+          minDist = dist;
+          nearestAqhi = numAqhi;
+        }
+      }
+
+      if (nearestAqhi !== null) {
+        const rounded = Math.max(1, Math.round(nearestAqhi));
+        source = "eccc";
+        if (rounded > 10) {
+          value = "10+";
+          risk = "Very High";
+          cls = "aq-very-high";
+        } else if (rounded >= 7) {
+          value = String(rounded);
+          risk = "High";
+          cls = "aq-high";
+        } else if (rounded >= 4) {
+          value = String(rounded);
+          risk = "Moderate";
+          cls = "aq-moderate";
+        } else {
+          value = String(rounded);
+          risk = "Low";
+          cls = "aq-low";
+        }
+      }
+    }
+
+    let pm25 = null;
+    if (omRes.status === "fulfilled" && omRes.value?.current) {
+      const current = omRes.value.current;
+      if (typeof current.pm2_5 === "number" && Number.isFinite(current.pm2_5)) {
+        pm25 = current.pm2_5;
+      }
+      if (!source && typeof current.us_aqi === "number" && Number.isFinite(current.us_aqi)) {
+        const roundedAqi = Math.max(0, Math.round(current.us_aqi));
+        source = "open-meteo";
+        value = String(roundedAqi);
+        if (roundedAqi > 200) {
+          risk = "Hazardous";
+          cls = "aq-extreme";
+        } else if (roundedAqi >= 151) {
+          risk = "Unhealthy";
+          cls = "aq-very-high";
+        } else if (roundedAqi >= 101) {
+          risk = "Sensitive";
+          cls = "aq-high";
+        } else if (roundedAqi >= 51) {
+          risk = "Moderate";
+          cls = "aq-moderate";
+        } else {
+          risk = "Good";
+          cls = "aq-low";
+        }
+      }
+    }
+
+    if (!source && pm25 === null) return null;
+    return { source, value, risk, cls, pm25 };
+  } catch (_) {
+    return null;
+  }
+}
+
 async function fetchWeather(loc, options = {}) {
   const token = ++weatherLoadToken;
   document.getElementById("cityName").textContent = loc.name;
@@ -790,6 +888,7 @@ async function fetchWeather(loc, options = {}) {
   }
 
   const ecccPromise = fetchNearestEcccStation(loc.lat, loc.lon);
+  const aqPromise = fetchAirQuality(loc.lat, loc.lon);
   const omFullBase = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
   const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
   const omPromise = fetch(`${omFullBase}?${omFullParams}`).then((r) => {
@@ -915,6 +1014,10 @@ async function fetchWeather(loc, options = {}) {
 
       } catch (_) {}
 
+      const airQuality = await aqPromise;
+      if (token !== weatherLoadToken) return;
+      weather.airQuality = airQuality;
+
       weatherCache.set(cacheKey, { ts: Date.now(), data: weather });
       renderWeather(weather, options);
       return;
@@ -927,9 +1030,10 @@ async function fetchWeather(loc, options = {}) {
   }
 
   try {
-    const omData = await omPromise;
+    const [omData, airQuality] = await Promise.all([omPromise, aqPromise]);
     if (token !== weatherLoadToken) return;
     const weather = omNormalized || normalizeOpenMeteoWeather(omData);
+    weather.airQuality = airQuality;
     weatherCache.set(cacheKey, { ts: Date.now(), data: weather });
     renderWeather(weather, options);
   } catch (err) {
@@ -1111,7 +1215,7 @@ function parseSunClock(raw, timeZone) {
   };
 }
 
-function renderObservations(obs, timeZone) {
+function renderObservations(obs, timeZone, airQuality = null) {
   const obsDateEl = document.getElementById("obsDate");
   if (obsDateEl) {
     const dateOpts = { weekday: "short", month: "short", day: "numeric" };
@@ -1223,6 +1327,28 @@ function renderObservations(obs, timeZone) {
       uvEl.classList.add(cls);
     } else {
       uvEl.textContent = "--";
+    }
+  }
+
+  const aqLabelEl = document.getElementById("aqhiLabel");
+  const aqValueEl = document.getElementById("aqhiValue");
+  const aqPm25El = document.getElementById("aqhiPm25");
+  if (aqLabelEl && aqValueEl && aqPm25El) {
+    aqLabelEl.textContent = airQuality?.source === "open-meteo" ? "Air Quality (AQI)" : "Air Quality (AQHI)";
+    aqValueEl.className = "aqhi-value";
+    if (airQuality?.value && airQuality?.risk) {
+      aqValueEl.textContent = `${airQuality.value} (${airQuality.risk})`;
+      if (airQuality.cls) aqValueEl.classList.add(airQuality.cls);
+    } else {
+      aqValueEl.textContent = "--";
+    }
+
+    if (typeof airQuality?.pm25 === "number" && Number.isFinite(airQuality.pm25)) {
+      const pm = airQuality.pm25;
+      const formatted = pm < 10 ? pm.toFixed(1) : String(Math.round(pm));
+      aqPm25El.textContent = pm >= 35 ? `Smoke • PM2.5: ${formatted} µg/m³` : `PM2.5: ${formatted} µg/m³`;
+    } else {
+      aqPm25El.textContent = "PM2.5: -- µg/m³";
     }
   }
 
@@ -1410,7 +1536,7 @@ function renderWeather(weather, options = {}) {
   sourceEl.classList.remove("hidden");
 
   renderAlerts(weather.alerts);
-  renderObservations(weather.observations, weather.timeZone);
+  renderObservations(weather.observations, weather.timeZone, weather.airQuality);
 
   const hourlyEl = document.getElementById("hourlyList");
   hourlyEl.replaceChildren();

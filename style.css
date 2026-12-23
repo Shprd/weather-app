@@ -400,8 +400,23 @@ body {
 }
 
 .obs-sun {
+  grid-column: 1 / -1;
   justify-content: space-between;
   gap: 4px;
+}
+
+.obs-aqhi {
+  justify-content: center;
+}
+
+.aqhi-value {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.aqhi-pm25 {
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .obs-moon {
@@ -534,6 +549,26 @@ body {
 }
 
 .uv-extreme {
+  color: #c084fc;
+}
+
+.aq-low {
+  color: #4ade80;
+}
+
+.aq-moderate {
+  color: #facc15;
+}
+
+.aq-high {
+  color: #fb923c;
+}
+
+.aq-very-high {
+  color: #f87171;
+}
+
+.aq-extreme {
   color: #c084fc;
 }
 
