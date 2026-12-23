@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 <body>
   <div class="app-container">
@@ -99,6 +99,7 @@
       <section class="card">
         <h2>Next 24 Hours</h2>
         <div id="hourlyList" class="hourly-scroll"></div>
+        <div id="hourlyDetailStrip" class="hourly-detail-strip" aria-live="polite" hidden></div>
       </section>
 
       <!-- 7-Day Forecast -->
@@ -172,7 +173,7 @@
     leafletScript.src = `${leafletBase}/leaflet.js`;
     leafletScript.onload = () => {
       const appScript = document.createElement("script");
-      appScript.src = "app.js";
+      appScript.src = "app.js?v=2";
       appScript.onload = () => {
         if (typeof initApp === "function") initApp();
       };

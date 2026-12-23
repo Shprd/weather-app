@@ -19,6 +19,8 @@ let radarLoadToken = 0;
 
 let radarDirty = true;
 let weatherLoadToken = 0;
+let selectedHourIndex = null;
+let renderedHourlyItems = [];
 
 const STATION_CACHE_KEY = "ecccStationIdCache";
 let stationIdCache = {};
@@ -47,6 +49,21 @@ const WMO_CODES = {
   85: "Snow showers", 86: "Heavy snow showers",
   95: "Thunderstorm", 96: "Thunderstorm w/ hail"
 };
+
+const COMPASS_POINTS = [
+  "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+  "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"
+];
+
+function degToCompass(deg) {
+  if (typeof deg !== "number" || !Number.isFinite(deg)) return "";
+  const idx = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
+  return COMPASS_POINTS[idx];
+}
+
+function getGustIconSvg() {
+  return `<svg class="gust-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>`;
+}
 
 function makeUrl(hostParts, path) {
   return `https://${hostParts.join(".")}/${path}`;
@@ -514,12 +531,19 @@ function normalizeEcccWeather(feature) {
     const hIcon = mapEcccIconCode(h.iconCode?.value, hCond);
     const hFeelsLike = readEcccNumber(h.windChill) ?? readEcccNumber(h.humidex) ?? hTemp;
     const hIsSnow = isHourlySnow(hIcon, hCond, hTemp);
+    const hWindSpeed = readEcccNumber(h.wind?.speed);
+    const hWindDir = readEcccValue(h.wind?.direction) || "";
+    const hWindGusts = readEcccNumber(h.wind?.gust);
 
     return {
       time: h.timestamp,
       temp: hTemp,
       feelsLike: hFeelsLike,
       icon: hIcon,
+      conditionText: hCond || "Conditions",
+      windSpeed: hWindSpeed !== null ? Math.round(hWindSpeed) : null,
+      windDir: hWindDir,
+      windGusts: hWindGusts !== null ? Math.round(hWindGusts) : null,
       isSnow: hIsSnow,
       precipProb: readEcccNumber(h.lop) ?? 0,
       accum: null
@@ -633,13 +657,19 @@ function normalizeOpenMeteoWeather(data) {
     const hAccum = hSnow >= 0.1
       ? formatAccumValue(hSnow, "cm")
       : formatAccumValue(hRain, "mm");
-
+    const hWindSpeed = data.hourly.wind_speed_10m?.[i];
+    const hWindDir = degToCompass(data.hourly.wind_direction_10m?.[i]);
+    const hWindGusts = data.hourly.wind_gusts_10m?.[i];
 
     hourly.push({
       time: data.hourly.time[i],
       temp: hTemp,
       feelsLike: hFeelsLike,
       icon: hIcon,
+      conditionText: hCond || "Conditions",
+      windSpeed: typeof hWindSpeed === "number" && Number.isFinite(hWindSpeed) ? Math.round(hWindSpeed) : null,
+      windDir: hWindDir,
+      windGusts: typeof hWindGusts === "number" && Number.isFinite(hWindGusts) ? Math.round(hWindGusts) : null,
       isSnow: hIsSnow || hSnow >= 0.1,
       precipProb: data.hourly.precipitation_probability[i] ?? 0,
       accum: hAccum
@@ -761,7 +791,7 @@ async function fetchWeather(loc, options = {}) {
 
   const ecccPromise = fetchNearestEcccStation(loc.lat, loc.lon);
   const omFullBase = makeUrl(["api", "open-meteo", "com"], "v1/forecast");
-  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl,rain,snowfall&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
+  const omFullParams = `latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,pressure_msl,visibility,uv_index&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code,pressure_msl,rain,snowfall,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&past_hours=6&forecast_days=7`;
   const omPromise = fetch(`${omFullBase}?${omFullParams}`).then((r) => {
     if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
     return r.json();
@@ -840,9 +870,22 @@ async function fetchWeather(loc, options = {}) {
           );
           for (const h of weather.hourly) {
             const match = omByHourMs.get(Math.floor(new Date(h.time).getTime() / 3600000));
-            if (match?.accum) {
+            if (!match) continue;
+            if (match.accum) {
               h.accum = match.accum;
               if (match.accum.endsWith("cm")) h.isSnow = true;
+            }
+            if ((h.windSpeed === null || h.windSpeed === undefined) && match.windSpeed !== null && match.windSpeed !== undefined) {
+              h.windSpeed = match.windSpeed;
+            }
+            if (!h.windDir && match.windDir) {
+              h.windDir = match.windDir;
+            }
+            if ((h.windGusts === null || h.windGusts === undefined) && match.windGusts !== null && match.windGusts !== undefined) {
+              h.windGusts = match.windGusts;
+            }
+            if ((!h.conditionText || h.conditionText === "Conditions") && match.conditionText) {
+              h.conditionText = match.conditionText;
             }
           }
         }
@@ -1214,6 +1257,70 @@ function getTempRangeGradient(low, high) {
   return `linear-gradient(90deg, ${stops.join(", ")})`;
 }
 
+function closeHourlyDetailStrip() {
+  selectedHourIndex = null;
+  const hourlyEl = document.getElementById("hourlyList");
+  if (hourlyEl) {
+    hourlyEl.querySelectorAll(".hour-item.is-selected").forEach((el) => {
+      el.classList.remove("is-selected");
+    });
+  }
+  const strip = document.getElementById("hourlyDetailStrip");
+  if (strip) {
+    strip.hidden = true;
+    strip.replaceChildren();
+  }
+}
+
+function renderHourlyDetailStrip(idx) {
+  const item = renderedHourlyItems[idx];
+  const strip = document.getElementById("hourlyDetailStrip");
+  const hourlyEl = document.getElementById("hourlyList");
+  if (!item || !strip || !hourlyEl) {
+    closeHourlyDetailStrip();
+    return;
+  }
+
+  hourlyEl.querySelectorAll(".hour-item").forEach((el, i) => {
+    el.classList.toggle("is-selected", i === idx);
+  });
+
+  const leftEl = document.createElement("div");
+  leftEl.className = "hourly-detail-left";
+  const timeStrong = document.createElement("strong");
+  timeStrong.textContent = item.timeLabel;
+  leftEl.append(timeStrong, document.createTextNode(` • ${item.conditionText}`));
+
+  const rightEl = document.createElement("div");
+  rightEl.className = "hourly-detail-right";
+
+  const windSpan = document.createElement("span");
+  windSpan.className = "hourly-detail-wind";
+  if (item.windSpeed !== null && item.windSpeed !== undefined) {
+    windSpan.textContent = `Wind ${item.windSpeed} km/h${item.windDir ? ` ${item.windDir}` : ""}`;
+  } else {
+    windSpan.textContent = "Wind -- km/h";
+  }
+  rightEl.appendChild(windSpan);
+
+  const hasGust =
+    item.windGusts !== null &&
+    item.windGusts !== undefined &&
+    item.windSpeed !== null &&
+    item.windSpeed !== undefined &&
+    item.windGusts > item.windSpeed;
+
+  if (hasGust) {
+    const gustSpan = document.createElement("span");
+    gustSpan.className = "hourly-detail-gust";
+    gustSpan.innerHTML = `${getGustIconSvg()}<span>Gusts ${item.windGusts} km/h</span>`;
+    rightEl.appendChild(gustSpan);
+  }
+
+  strip.replaceChildren(leftEl, rightEl);
+  strip.hidden = false;
+}
+
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
   const cur = weather.current;
@@ -1284,7 +1391,7 @@ function renderWeather(weather, options = {}) {
     if (hasGust) {
       const gustSpan = document.createElement("span");
       gustSpan.className = "wind-gust";
-      gustSpan.innerHTML = `<svg class="gust-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>Gusts ${Math.round(cur.windGust)} km/h`;
+      gustSpan.innerHTML = `${getGustIconSvg()}Gusts ${Math.round(cur.windGust)} km/h`;
       windEl.appendChild(gustSpan);
     }
   } else {
@@ -1307,18 +1414,31 @@ function renderWeather(weather, options = {}) {
 
   const hourlyEl = document.getElementById("hourlyList");
   hourlyEl.replaceChildren();
+  closeHourlyDetailStrip();
+  renderedHourlyItems = [];
   const hourTimeOpts = { hour: "numeric", hour12: true };
   if (weather.timeZone) hourTimeOpts.timeZone = weather.timeZone;
 
   weather.hourly.forEach((h, idx) => {
+    const timeLabel = idx === 0
+      ? "Now"
+      : new Date(h.time).toLocaleTimeString("en-US", hourTimeOpts);
+
+    renderedHourlyItems.push({
+      timeLabel,
+      conditionText: h.conditionText || "Conditions",
+      windSpeed: h.windSpeed ?? null,
+      windDir: h.windDir || "",
+      windGusts: h.windGusts ?? null
+    });
+
     const item = document.createElement("div");
     item.className = "hour-item";
+    item.dataset.hourIdx = String(idx);
 
     const timeSpan = document.createElement("span");
     timeSpan.className = "muted hour-time";
-    timeSpan.textContent = idx === 0
-      ? "Now"
-      : new Date(h.time).toLocaleTimeString("en-US", hourTimeOpts);
+    timeSpan.textContent = timeLabel;
 
     const iconSpan = document.createElement("span");
     iconSpan.className = "hour-icon";
@@ -1643,6 +1763,22 @@ function switchView(viewName) {
 function setupUIEvents() {
   document.getElementById("navForecastBtn").onclick = () => switchView("forecast");
   document.getElementById("navRadarBtn").onclick = () => switchView("radar");
+
+  const hourlyListEl = document.getElementById("hourlyList");
+  if (hourlyListEl) {
+    hourlyListEl.addEventListener("click", (e) => {
+      const card = e.target.closest(".hour-item");
+      if (!card || !hourlyListEl.contains(card)) return;
+      const idx = Number.parseInt(card.dataset.hourIdx, 10);
+      if (Number.isNaN(idx)) return;
+      if (selectedHourIndex === idx) {
+        closeHourlyDetailStrip();
+      } else {
+        selectedHourIndex = idx;
+        renderHourlyDetailStrip(idx);
+      }
+    });
+  }
 
   renderRadarLegend();
 
