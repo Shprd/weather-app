@@ -642,7 +642,10 @@ function normalizeOpenMeteoWeather(data) {
   const cur = data.current || {};
   const isSnow = cur.temperature_2m <= 0 || [71, 73, 75, 77, 85, 86].includes(cur.weather_code);
 
-  const nowIdx = data.hourly.time.findIndex((t) => new Date(t) >= new Date());
+  const zNow = getZonedClockParts(new Date(), data.timezone || null);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const targetIsoHour = `${zNow.year}-${pad2(zNow.month)}-${pad2(zNow.day)}T${pad2(zNow.hour)}:00`;
+  const nowIdx = data.hourly.time.findIndex((t) => t >= targetIsoHour);
   const start = nowIdx >= 0 ? nowIdx : 0;
   const hourly = [];
   for (let i = start; i < Math.min(start + 24, data.hourly.time.length); i++) {
@@ -1447,6 +1450,26 @@ function renderHourlyDetailStrip(idx) {
   strip.hidden = false;
 }
 
+function formatHourlyLabel(rawTime, timeZone) {
+  if (!rawTime) return "";
+
+  // Open-Meteo wall-clock string without offset (already in target city's local time)
+  if (typeof rawTime === "string" && !rawTime.endsWith("Z") && !/[+-]\d{2}:?\d{2}$/.test(rawTime)) {
+    const timePart = rawTime.split("T")[1];
+    if (!timePart) return "";
+    const hour = Number(timePart.split(":")[0]);
+    if (!Number.isFinite(hour)) return "";
+    const period = hour >= 12 ? "PM" : "AM";
+    const hour12 = hour % 12 || 12;
+    return `${hour12} ${period}`;
+  }
+
+  // ECCC UTC ISO string
+  const opts = { hour: "numeric", hour12: true };
+  if (timeZone) opts.timeZone = timeZone;
+  return new Date(rawTime).toLocaleTimeString("en-US", opts);
+}
+
 function renderWeather(weather, options = {}) {
   lastFetchTime = Date.now();
   const cur = weather.current;
@@ -1524,7 +1547,6 @@ function renderWeather(weather, options = {}) {
     windEl.textContent = "-- km/h";
   }
 
-
   document.getElementById("humidity").textContent =
     cur.humidity !== null && cur.humidity !== undefined
       ? `${Math.round(Number(cur.humidity))}%`
@@ -1542,13 +1564,10 @@ function renderWeather(weather, options = {}) {
   hourlyEl.replaceChildren();
   closeHourlyDetailStrip();
   renderedHourlyItems = [];
-  const hourTimeOpts = { hour: "numeric", hour12: true };
-  if (weather.timeZone) hourTimeOpts.timeZone = weather.timeZone;
-
   weather.hourly.forEach((h, idx) => {
     const timeLabel = idx === 0
       ? "Now"
-      : new Date(h.time).toLocaleTimeString("en-US", hourTimeOpts);
+      : formatHourlyLabel(h.time, weather.timeZone);
 
     renderedHourlyItems.push({
       timeLabel,
