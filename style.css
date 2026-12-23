@@ -405,7 +405,9 @@ body {
 }
 
 .obs-dewpoint {
+  align-items: center;
   justify-content: center;
+  text-align: center;
 }
 
 .dewpoint-value {
@@ -416,7 +418,9 @@ body {
 }
 
 .obs-aqhi {
+  align-items: center;
   justify-content: center;
+  text-align: center;
 }
 
 .aqhi-value {
