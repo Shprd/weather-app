@@ -461,31 +461,78 @@ function formatObservedAt(timestamp, timeZone, tzAbbr, stationName) {
 
   return { line1, line2 };
 }
-async function fetchFullEcccAlertTexts(lat, lon) {
+
+function normalizeAlertTokens(str) {
+  return (str || "")
+    .toLowerCase()
+    .replace(/\b(yellow|orange|red)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+}
+
+async function fetchFullEcccAlertTexts(lat, lon, stationCoords = null) {
   try {
     const base = makeUrl(["api", "weather", "gc", "ca"], "collections/weather-alerts/items");
-    const d = 0.05;
-    const url = `${base}?f=json&bbox=${lon - d},${lat - d},${lon + d},${lat + d}&limit=10`;
-    const res = await fetch(url);
-    if (!res.ok) return [];
-    const data = await res.json();
-    const features = Array.isArray(data.features) ? data.features : [];
+    const points = [[lat, lon]];
+    if (
+      Array.isArray(stationCoords) &&
+      stationCoords.length >= 2 &&
+      haversineKm(lat, lon, stationCoords[1], stationCoords[0]) > 2
+    ) {
+      points.push([stationCoords[1], stationCoords[0]]);
+    }
 
-    return features
-      .map((f) => {
+    const d = 0.15;
+    const responses = await Promise.all(
+      points.map(([pLat, pLon]) =>
+        fetch(`${base}?f=json&bbox=${pLon - d},${pLat - d},${pLon + d},${pLat + d}&limit=25`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      )
+    );
+
+    const seen = new Set();
+    const results = [];
+
+    for (const data of responses) {
+      const features = Array.isArray(data?.features) ? data.features : [];
+      for (const f of features) {
         const p = f.properties || {};
-        const title = (p.alert_name_en || p.name_en || p.headline_en || p.alert_type || "").toLowerCase();
+        const titleRaw = [
+          p.alert_name_en,
+          p.name_en,
+          p.headline_en,
+          p.alert_type
+        ]
+          .filter(Boolean)
+          .join(" ");
         const area = (p.feature_name_en || p.area_en || "").trim();
-        const body =
+        const body = (
           p.alert_text_en ||
           p.text_en ||
           p.description_en ||
           readEcccValue(p.alert_text) ||
           readEcccValue(p.text) ||
-          "";
-        return { title, area, body: body.trim() };
-      })
-      .filter((a) => a.body);
+          ""
+        ).trim();
+
+        if (!body) continue;
+        const dedupeKey = `${titleRaw.toLowerCase()}|${area.toLowerCase()}|${body.slice(0, 80)}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        results.push({
+          title: titleRaw.toLowerCase(),
+          tokens: normalizeAlertTokens(titleRaw),
+          area,
+          body
+        });
+      }
+    }
+
+    return results;
   } catch (_) {
     return [];
   }
@@ -612,14 +659,28 @@ function normalizeEcccWeather(feature) {
     }
   }
 
-  const alerts = (Array.isArray(props.warnings) ? props.warnings : []).map((w) => ({
-    type: (w.type?.en || "statement").toLowerCase(),
-    description: w.description?.en || "Weather Alert",
-    text: readEcccValue(w.text) || readEcccValue(w.summary) || readEcccValue(w.message) || null,
-    url: w.url?.en || "https://weather.gc.ca",
-    eventIssue: w.eventIssue?.en || null,
-    expiryTime: w.expiryTime?.en || null
-  }));
+  const alerts = (Array.isArray(props.warnings) ? props.warnings : []).map((w) => {
+    const rawType = (w.type?.en || "").toLowerCase();
+    const desc = w.description?.en || "Weather Alert";
+    const combined = `${rawType} ${desc.toLowerCase()}`;
+
+    let severity = "statement";
+    if (/\bred\b/.test(combined)) severity = "red";
+    else if (/\borange\b/.test(combined)) severity = "orange";
+    else if (/\byellow\b/.test(combined)) severity = "yellow";
+    else if (combined.includes("warning")) severity = "red";
+    else if (combined.includes("watch")) severity = "orange";
+    else if (combined.includes("advisory")) severity = "yellow";
+
+    return {
+      type: severity,
+      description: desc,
+      text: readEcccValue(w.text) || readEcccValue(w.summary) || readEcccValue(w.message) || null,
+      url: w.url?.en || "https://weather.gc.ca",
+      eventIssue: w.eventIssue?.en || null,
+      expiryTime: w.expiryTime?.en || null
+    };
+  });
 
   const icon = mapEcccIconCode(cur.iconCode?.value ?? hourlyRaw[0]?.iconCode?.value, description);
   const sunrise = props.riseSet?.sunrise?.en || null;
@@ -985,16 +1046,40 @@ async function fetchWeather(loc, options = {}) {
       const weather = normalizeEcccWeather(eccc);
       
       if (weather.alerts.length) {
-        const fullAlerts = await fetchFullEcccAlertTexts(loc.lat, loc.lon);
+        const fullAlerts = await fetchFullEcccAlertTexts(
+          loc.lat,
+          loc.lon,
+          eccc.geometry?.coordinates
+        );
         if (token !== weatherLoadToken) return;
         for (const alert of weather.alerts) {
           const descLower = alert.description.toLowerCase();
-          const match =
-            fullAlerts.find((fa) => fa.title && (descLower.includes(fa.title) || fa.title.includes(descLower))) ||
-            (fullAlerts.length === 1 ? fullAlerts[0] : null);
-          if (match) {
-            if (!alert.text && match.body) alert.text = match.body;
-            if (!alert.area && match.area) alert.area = match.area;
+          const descTokens = normalizeAlertTokens(alert.description);
+
+          let bestMatch =
+            fullAlerts.find(
+              (fa) => fa.title && (descLower.includes(fa.title) || fa.title.includes(descLower))
+            ) || null;
+
+          if (!bestMatch && descTokens.length) {
+            let bestScore = 0;
+            for (const fa of fullAlerts) {
+              const overlap = descTokens.filter((t) => fa.tokens.includes(t)).length;
+              const score = overlap / descTokens.length;
+              if (score >= 0.6 && score > bestScore) {
+                bestScore = score;
+                bestMatch = fa;
+              }
+            }
+          }
+
+          if (!bestMatch && fullAlerts.length === 1) {
+            bestMatch = fullAlerts[0];
+          }
+
+          if (bestMatch) {
+            if (!alert.text && bestMatch.body) alert.text = bestMatch.body;
+            if (!alert.area && bestMatch.area) alert.area = bestMatch.area;
           }
         }
       }
@@ -1119,7 +1204,7 @@ function renderAlerts(alerts) {
   container.classList.remove("hidden");
   for (const alert of alerts) {
     const banner = document.createElement("div");
-    const typeClass = ["warning", "watch", "statement", "advisory"].includes(alert.type)
+    const typeClass = ["red", "orange", "yellow", "statement", "warning", "watch", "advisory"].includes(alert.type)
       ? `alert-${alert.type}`
       : "alert-statement";
     banner.className = `alert-banner ${typeClass}`;

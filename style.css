@@ -270,31 +270,39 @@ body {
   align-items: stretch;
   padding: 12px 14px;
   border-radius: 14px;
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fde68a;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
   font-size: 0.85rem;
   cursor: pointer;
   user-select: none;
 }
 
+.alert-banner.alert-red,
 .alert-banner.alert-warning {
-  border-color: rgba(239, 68, 68, 0.55);
-  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.2);
   color: #fecaca;
 }
 
+.alert-banner.alert-orange,
 .alert-banner.alert-watch {
-  border-color: rgba(249, 115, 22, 0.55);
-  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(249, 115, 22, 0.6);
+  background: rgba(249, 115, 22, 0.2);
   color: #fed7aa;
 }
 
-.alert-banner.alert-statement,
+.alert-banner.alert-yellow,
 .alert-banner.alert-advisory {
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fde68a;
+  border-color: rgba(234, 179, 8, 0.55);
+  background: rgba(234, 179, 8, 0.16);
+  color: #fef08a;
+}
+
+.alert-banner.alert-statement {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
 }
 
 .alert-header {
