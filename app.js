@@ -472,6 +472,38 @@ function normalizeAlertTokens(str) {
     .filter((w) => w.length > 2);
 }
 
+function isPointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    const intersect =
+      yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function isPointInPolygonRings(lon, lat, rings) {
+  if (!Array.isArray(rings) || !rings.length) return false;
+  if (!isPointInRing(lon, lat, rings[0] || [])) return false;
+  for (let i = 1; i < rings.length; i++) {
+    if (isPointInRing(lon, lat, rings[i] || [])) return false;
+  }
+  return true;
+}
+
+function isPointInGeometry(lon, lat, geometry) {
+  if (!geometry || !Array.isArray(geometry.coordinates)) return false;
+  if (geometry.type === "Polygon") {
+    return isPointInPolygonRings(lon, lat, geometry.coordinates);
+  }
+  if (geometry.type === "MultiPolygon") {
+    return geometry.coordinates.some((poly) => isPointInPolygonRings(lon, lat, poly));
+  }
+  return false;
+}
+
 async function fetchFullEcccAlertTexts(lat, lon, stationCoords = null) {
   try {
     const base = makeUrl(["api", "weather", "gc", "ca"], "collections/weather-alerts/items");
@@ -523,11 +555,19 @@ async function fetchFullEcccAlertTexts(lat, lon, stationCoords = null) {
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
 
+        const matchesUserPoint = isPointInGeometry(lon, lat, f.geometry);
+        const matchesStationPoint =
+          Array.isArray(stationCoords) && stationCoords.length >= 2
+            ? isPointInGeometry(stationCoords[0], stationCoords[1], f.geometry)
+            : false;
+
         results.push({
           title: titleRaw.toLowerCase(),
           tokens: normalizeAlertTokens(titleRaw),
           area,
-          body
+          body,
+          matchesUserPoint,
+          matchesStationPoint
         });
       }
     }
@@ -1052,25 +1092,42 @@ async function fetchWeather(loc, options = {}) {
           eccc.geometry?.coordinates
         );
         if (token !== weatherLoadToken) return;
+
+        const cityHint = (loc.name || "").replace(/^My Location\s*\(|\)$/g, "").trim().toLowerCase();
+        const stationHint = (weather.stationName || "").trim().toLowerCase();
+
+        const pickBestAlert = (candidates) => {
+          if (!candidates.length) return null;
+          return [...candidates].sort((a, b) => {
+            const score = (item) => {
+              let s = 0;
+              if (item.matchesUserPoint) s += 100;
+              if (item.matchesStationPoint) s += 50;
+              const areaLower = item.area.toLowerCase();
+              if (cityHint && areaLower.includes(cityHint)) s += 30;
+              if (stationHint && areaLower.includes(stationHint)) s += 20;
+              return s;
+            };
+            return score(b) - score(a);
+          })[0];
+        };
+
         for (const alert of weather.alerts) {
           const descLower = alert.description.toLowerCase();
           const descTokens = normalizeAlertTokens(alert.description);
 
-          let bestMatch =
-            fullAlerts.find(
-              (fa) => fa.title && (descLower.includes(fa.title) || fa.title.includes(descLower))
-            ) || null;
+          const titleMatches = fullAlerts.filter(
+            (fa) => fa.title && (descLower.includes(fa.title) || fa.title.includes(descLower))
+          );
+
+          let bestMatch = pickBestAlert(titleMatches);
 
           if (!bestMatch && descTokens.length) {
-            let bestScore = 0;
-            for (const fa of fullAlerts) {
+            const tokenMatches = fullAlerts.filter((fa) => {
               const overlap = descTokens.filter((t) => fa.tokens.includes(t)).length;
-              const score = overlap / descTokens.length;
-              if (score >= 0.6 && score > bestScore) {
-                bestScore = score;
-                bestMatch = fa;
-              }
-            }
+              return overlap / descTokens.length >= 0.6;
+            });
+            bestMatch = pickBestAlert(tokenMatches);
           }
 
           if (!bestMatch && fullAlerts.length === 1) {
